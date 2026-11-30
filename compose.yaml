@@ -84,7 +84,6 @@ services:
       BASE_URL: http://backend-release:8080
     volumes:
       - ./perf:/perf:ro
-      - ./perf/results:/results
     depends_on:
       - backend-release
 

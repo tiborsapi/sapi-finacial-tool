@@ -1,18 +1,18 @@
-// Single-user latency test: one virtual user calls every endpoint repeatedly against a
-// seeded database and reports p50/p95/p99 per endpoint. Not a load test.
+// Latency test: virtual users call every endpoint repeatedly against a seeded database.
+// k6 prints p50/p95/p99/max per endpoint ("http_req_duration{endpoint:...}") when it finishes.
 //
-//   k6 run -e BASE_URL=http://localhost:8090 -e ROWS=10000 perf.js
+//   k6 run -e BASE_URL=http://localhost:8090 perf.js
 //
 // Environment:
 //   BASE_URL   backend address                                (default http://localhost:8090)
-//   ROWS       rows seeded per table, for labelling only      (default unknown)
-//   ITER       iterations; each calls every endpoint once     (default 100)
+//   VUS        concurrent virtual users                       (default 1)
+//   ITER       total iterations, shared by all users; each calls every endpoint once (default 100)
 //   P95_MS     p95 threshold for every endpoint, milliseconds (default 300)
 import http from 'k6/http';
 import { check } from 'k6';
 
 const BASE_URL = __ENV.BASE_URL || 'http://localhost:8090';
-const ROWS = __ENV.ROWS || 'unknown';
+const VUS = Number(__ENV.VUS || 1);
 const ITER = Number(__ENV.ITER || 100);
 const P95_MS = Number(__ENV.P95_MS || 300);
 
@@ -41,10 +41,11 @@ for (const endpoint of endpoints) {
 
 export const options = {
   scenarios: {
-    single_user: { executor: 'shared-iterations', vus: 1, iterations: ITER, maxDuration: '30m' },
+    load: { executor: 'shared-iterations', vus: VUS, iterations: ITER, maxDuration: '30m' },
   },
   thresholds,
   summaryTrendStats: ['med', 'p(95)', 'p(99)', 'max'],
+
 };
 
 const headers = { 'Content-Type': 'application/json' };
@@ -109,27 +110,4 @@ export default function (info) {
     const deleted = call(e('delete'), 'DELETE', `${base}/${id}`);
     check(deleted, { 'delete returns 204': (r) => r.status === 204 });
   }
-}
-
-const pad = (value, width) => String(value).padEnd(width);
-const ms = (value) => (value === undefined ? '-' : `${value.toFixed(1)}`.padStart(8));
-
-export function handleSummary(data) {
-  const lines = [`Performance, ${ROWS} rows per table, ${ITER} iterations, p95 limit ${P95_MS} ms`, ''];
-  lines.push(`${pad('endpoint', 28)}${'p50 ms'.padStart(9)}${'p95 ms'.padStart(9)}${'p99 ms'.padStart(9)}${'max ms'.padStart(9)}  status`);
-  const rows = {};
-  for (const endpoint of endpoints) {
-    const metric = data.metrics[`http_req_duration{endpoint:${endpoint}}`];
-    if (!metric) continue;
-    const v = metric.values;
-    const failed = (metric.thresholds || {})[`p(95)<${P95_MS}`] ? metric.thresholds[`p(95)<${P95_MS}`].ok === false : false;
-    rows[endpoint] = { p50: v.med, p95: v['p(95)'], p99: v['p(99)'], max: v.max };
-    lines.push(`${pad(endpoint, 28)}${ms(v.med)} ${ms(v['p(95)'])} ${ms(v['p(99)'])} ${ms(v.max)}  ${failed ? 'SLOW' : 'ok'}`);
-  }
-  const failedChecks = data.metrics.checks ? data.metrics.checks.values.fails : 0;
-  lines.push('', `failed checks: ${failedChecks}`);
-  return {
-    stdout: `${lines.join('\n')}\n`,
-    [`/results/summary-${ROWS}.json`]: JSON.stringify({ rows: ROWS, iterations: ITER, p95Limit: P95_MS, endpoints: rows }, null, 2),
-  };
 }

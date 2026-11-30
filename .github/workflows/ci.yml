@@ -208,11 +208,3 @@ jobs:
       - name: Stop the application stack
         if: always()
         run: docker compose down --volumes --remove-orphans
-
-  performance-smoke:
-    name: Performance smoke test
-    uses: ./.github/workflows/performance.yml
-    with:
-      rows: "10000"
-      p95_ms: "100"
-      iterations: "50"

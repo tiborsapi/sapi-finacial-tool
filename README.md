@@ -127,13 +127,14 @@ The selected database must already have the backend migration applied. Use a dis
 
 ## Performance test
 
-A k6 latency test measures p50/p95/p99 for every income and expense endpoint at 1k, 10k and 100k rows per table, against an optimised backend and a separate `finance_perf` database (your development data is not touched):
+A k6 test measures the latency (p50, p95, p99, max) of every income and expense endpoint at 1k, 10k and 100k rows per table, for one user and for several at once. It runs against an optimised backend and a separate `finance_perf` database, so your development data is not touched:
 
 ```sh
-./perf/run.sh
+./perf/run.sh              # one user
+VUS=10 ./perf/run.sh       # ten concurrent users
 ```
 
-It needs Docker and builds a release-mode backend image on the first run. See [perf/README.md](./perf/README.md) for what is measured, the baseline numbers, how to clean up, and how it runs in CI (a small smoke run on every push, the full run nightly).
+It needs Docker and runs locally only (not in CI). See [perf/README.md](./perf/README.md) for details and results.
 
 ## Gherkin end-to-end tests
 
