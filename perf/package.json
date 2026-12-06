@@ -1,0 +1,13 @@
+{
+  "name": "finance-management-perf",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Performance tests for the income category summary API",
+  "scripts": {
+    "test": "node summary.perf.js",
+    "test:quick": "PERF_ONLY=PT-01,PT-04 node summary.perf.js"
+  },
+  "dependencies": {
+    "pg": "^8.16.0"
+  }
+}

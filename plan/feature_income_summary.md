@@ -1,245 +1,143 @@
-# Feature ötlet: Bevételi összesítő (Income Summary)
+# Feature terv: Bevételi kategória-összesítés diagramon
 
-## 1. Összefoglaló
+## 1. Cél és meglévő funkcionalitás
 
-A jelenlegi alkalmazás a bevételeket listázza, szűri, rendezi és lapozza, de nincs egyetlen, gyorsan áttekinthető összegzés a kiválasztott időszakról. A feature egy **összesítő végpontot** (`GET /api/incomes/summary`) és egy hozzá tartozó **összesítő kártyát** ad a dashboardhoz: teljes összeg, tételszám, átlag és kategóriánkénti bontás a választott dátumtartományra.
+Az Income Records modul már biztosítja a bevételek lekérését, dátum- és kategóriaszűrését, keresését, rendezését, lapozását, valamint a rekordok létrehozását, módosítását és törlését. A dashboardon már megjelenik az összes bevétel, a rekordok száma és az átlag.
 
-Ez a felhasználói követelmények **UR-07** (pénzügyi összesítés egy kiválasztott időszakra) bevétel-oldali részének első lépése, és a technikai követelmények **NFR-01** (összesítő számítás < 1 s) pontjához kapcsolódik.
+Ez a terv **nem** tervezi újra ezeket a funkciókat. A meglévő income API-kliens és a dátumszűrő újrahasznosításával új, kategóriánkénti összesítést ad a felülethez: egy pie chartot, amely egy kiválasztott dátumintervallum bevételeit kategóriák szerint mutatja, és minden kategóriánál feltünteti az összeget és a teljes bevételen belüli százalékot.
 
-**Miért jó ötlet:**
-- kicsi, jól körülhatárolt, nincs új tábla és nincs séma-módosítás;
-- tiszta üzleti szabályokat tartalmaz (összegzés, kerekítés, üres tartomány), amelyek unit szinten jól tesztelhetők;
-- minden réteget érint (SQL → Rust → API → React), így modul-, integrációs és teljesítményteszt is természetesen kapcsolódik hozzá.
+A chart a teljes időszak kategóriaeloszlását mutatja. Nem szabad a lista kategóriaszűrőjét, keresőszövegét vagy lapozását ráalkalmazni, mert ezek a diagramot egyetlen kategóriára vagy részhalmazra szűkíthetnék. A dátumintervallum viszont a meglévő dátumszűrővel állítható.
 
 ## 2. Hatókör
 
-**Benne van**
-- összesítés dátumtartományra (`from`, `to`), opcionálisan kategóriára szűrve;
-- összes bevétel (cent), tételszám, átlagos tétel (cent, egész számra kerekítve);
-- kategóriánkénti bontás (összeg, darabszám), összeg szerint csökkenő sorrendben;
-- összesítő kártya a dashboardon, amely a meglévő szűrőkhöz igazodik.
+### Benne van
+- Kategóriánkénti összesítés a kiválasztott, befoglaló dátumtartományra.
+- Pie chart, amelynek szeletei az egyes kategóriák bevételi összegét arányosítják.
+- Kategóriánként a kategórianév, az összeg és a teljes bevételhez viszonyított százalék megjelenítése.
+- A meglévő dátumszűrő újrahasznosítása; dátumváltozáskor a diagram újratöltése.
+- Betöltési, hiba-, üres- és nullaösszegű állapot kezelése.
+- Performance- és böngészős E2E-tesztek a feature-re.
 
-**Nincs benne**
-- kiadások, számlák, nettó egyenleg (későbbi bővítés);
-- havi trendgrafikon, export, cache réteg;
-- több felhasználó / jogosultságkezelés.
+### Nincs benne
+- Új income records lista, szűrő, kereső, rendezés, lapozás vagy CRUD.
+- A meglévő összesítő kártyák újbóli implementálása.
+- Havi trend, kiadás- vagy egyenlegdiagram, export, cache, adatbázis-séma módosítása.
+- A lista kategóriaszűrőjének, keresésének vagy lapozásának alkalmazása a diagramra.
 
-## 3. Technikai specifikáció
+## 3. Működési és adat-szabályok
 
-### 3.1 API
+- A diagram a `from` és `to` dátumokkal megadott időszak minden bevételét veszi figyelembe, kategóriaszűréstől, kereséstől és lista-lapozástól függetlenül.
+- A kategória összege a kategóriába eső rekordok `amount_cents` értékeinek összege.
+- A százalék képlete: `category_total_cents / total_cents * 100`.
+- A pénzösszegek egész centben maradnak az API-ban; megjelenítéskor a meglévő pénznem-formázó használatos.
+- A százalékot a UI egy tizedesre kerekítve jeleníti meg. A kerekítés miatt a kijelzett értékek összege kis mértékben eltérhet 100%-tól.
+- Ha nincs rekord vagy az összeg nulla, ne történjen nullával osztás; a diagram helyett egyértelmű üres/„Nincs bevétel ebben az időszakban” állapot jelenjen meg.
+- Hibás dátumtartományt a meglévő API-validáció konvenciója szerint kell kezelni; a UI mutasson érthető hibát.
+- A kategóriák sorrendje összeg szerint csökkenő, azonos összegnél kategórianév szerint növekvő.
 
-`GET /api/incomes/summary`
+## 4. Backend/API
 
-| Paraméter  | Típus            | Kötelező | Leírás                                            |
-|------------|------------------|----------|---------------------------------------------------|
-| `from`     | `YYYY-MM-DD`     | nem      | tartomány kezdete (befoglaló)                     |
-| `to`       | `YYYY-MM-DD`     | nem      | tartomány vége (befoglaló)                        |
-| `category` | string           | nem      | ugyanazok az érvényes kategóriák, mint a listánál |
+### Végpont
 
-**200 OK – példa válasz**
+Új, célzott aggregáló végpont: `GET /api/incomes/summary`.
+
+| Paraméter | Típus | Kötelező | Jelentés |
+|---|---|---|---|
+| `from` | `YYYY-MM-DD` | nem | Kezdődátum, befoglaló |
+| `to` | `YYYY-MM-DD` | nem | Záródátum, befoglaló |
+
+A végpont nem fogad `category`, `q`, `page` vagy rendezési paramétert: a diagramnak a teljes időszak kategóriaeloszlását kell visszaadnia.
+
+### Válasz
 
 ```json
 {
   "from": "2026-01-01",
   "to": "2026-01-31",
   "total_cents": 512075,
-  "count": 4,
-  "average_cents": 128019,
   "by_category": [
-    { "category": "Salary",    "total_cents": 420050, "count": 1 },
-    { "category": "Freelance", "total_cents": 90025,  "count": 2 },
-    { "category": "Other",     "total_cents": 2000,   "count": 1 }
+    { "category": "Salary", "total_cents": 420050, "count": 1 },
+    { "category": "Freelance", "total_cents": 90025, "count": 2 },
+    { "category": "Other", "total_cents": 2000, "count": 1 }
   ]
 }
 ```
 
-**Szabályok**
-- Minden pénzösszeg egész szám, **centben** (a projekt meglévő konvenciója szerint).
-- Üres találati halmaz esetén: `total_cents = 0`, `count = 0`, `average_cents = 0`, `by_category = []` (nem hiba, `200`).
-- `average_cents = round(total_cents / count)`, `count = 0` esetén `0` (nulladikkal osztás kizárva).
-- Ha `from > to`, vagy ismeretlen a `category`, vagy hibás a dátumformátum: `422` a meglévő strukturált hibaformátumban.
-- A `from`/`to` validációja újrahasznosítja a lista végpont meglévő validációs logikáját.
+A `count` mező a kategória rekordszámát adja; a diagramhoz nem kötelező megjeleníteni, de hasznos lehet a teszteléshez és későbbi felhasználáshoz. A százalékot a frontend számolja a kategóriaösszeg és a teljes összeg alapján, így az API nem duplikál megjelenítési logikát.
 
-### 3.2 Backend (Rust / Axum / SQLx)
+Üres találati halmaz esetén `200` és `total_cents: 0`, `by_category: []` a válasz. Hibás dátumformátum vagy `from > to` esetén `422`, a projekt meglévő strukturált hibaválaszával.
 
-- Új handler: `backend/src/api/incomes.rs` (vagy külön `summary.rs` modul), route: `GET /api/incomes/summary`.
-  A route-ot a `/api/incomes/:id` elé kell regisztrálni, hogy a `summary` ne értelmeződjön `id`-ként.
-- Tiszta (I/O-mentes) függvények, hogy unit tesztelhetők legyenek:
-  - `validate_summary_query(query) -> Result<SummaryFilter, ApiError>`
-  - `build_summary(rows: Vec<CategoryTotal>) -> IncomeSummary` (összeg, darabszám, átlag, rendezés)
-- SQL: egyetlen lekérdezés, `GROUP BY category`; a teljes összeg és darabszám a Rust oldalon a csoportokból számolódik, így nincs második round trip.
+### Implementációs megjegyzések
+- Használd újra a meglévő income dátumvalidációját és adatbázis-kapcsolatát.
+- Egy SQL aggregáció `GROUP BY category` szerint összegezze a rekordokat; ne kérje le a teljes rekordlistát a frontend számára.
+- A teljes összeget az aggregált kategóriaértékekből vagy ugyanazon SQL-lekérdezésből számítsd, ne indíts külön, fölösleges adatbázis-kört.
+- A route-regisztráció igazodjon a meglévő Axum route-sorrendhez, hogy a `summary` ne dinamikus `:id` útvonalként értelmeződjön.
+- Új adatbázis-tábla vagy séma-módosítás nem szükséges. Indexet csak mérés alapján, ha indokolt, tervezz hozzá.
 
-```sql
-SELECT category,
-       COALESCE(SUM(amount_cents), 0)::BIGINT AS total_cents,
-       COUNT(*)::BIGINT                       AS count
-FROM incomes
-WHERE ($1::date IS NULL OR received_on >= $1)
-  AND ($2::date IS NULL OR received_on <= $2)
-  AND ($3::text IS NULL OR category = $3)
-GROUP BY category
-ORDER BY total_cents DESC, category ASC;
-```
+## 5. Frontend
 
-- Audit/logolás: `tracing::info!` esemény `income_summary_requested` névvel (tartomány és találatszám mezőkkel), összhangban a meglévő `income_*` eseményekkel.
-- `SUM` típusa `BIGINT`, hogy nagy adatmennyiségnél se legyen túlcsordulás.
+- A meglévő `incomeApi` modulban legyen a summary lekérésére szolgáló kliensfüggvény; ne készüljön párhuzamos, külön income lekérő modul.
+- Új, önálló diagramkomponens jelenítse meg a pie chartot és a kategóriánkénti legendát/listát.
+- A komponens a meglévő `from`/`to` dátumállapotot kapja meg, és dátumváltáskor újra lekérje az adatokat.
+- A lista kategóriaszűrője, `q` keresője és lapozása nem befolyásolja a diagramot.
+- Sikeres create/update/delete után frissüljön a diagram, a meglévő cache/invalidation vagy újralekérési konvenciót követve.
+- A kategóriák mellett jelenjen meg a kategórianév, formázott teljes összeg és százalék. A színek/legendák legyenek egymással konzisztensen összerendelhetők.
+- Használd a projekt meglévő pénzformázó függvényét és a már használt UI/diagram könyvtárat, ha van; új függőséget csak akkor adj hozzá, ha nincs megfelelő meglévő megoldás.
 
-### 3.3 Adatbázis
+## 6. Tesztelési terv
 
-- Nincs séma-módosítás.
-- Ajánlott (ha még nincs): index a `received_on` oszlopon és/vagy `(category, received_on)` összetett index. A meglévő séma-teszt ellenőrzi az indexeket, ezt ki kell egészíteni, ha új index készül.
+A tesztek csak az új összesítés és diagram viselkedését fedjék le; a már működő Income Records CRUD- és szűrőtesztek nem részei ennek a feature-nek.
 
-### 3.4 Frontend (React / Vite)
+### Unit / komponens tesztek
+- Több kategória összege és százaléka helyes, a kategóriák összege kiadja a teljes összeget.
+- Százalékszámítás nulla teljes összegnél nem oszt nullával.
+- Üres adathalmaz, betöltési állapot és API-hiba megfelelő megjelenítése.
+- Centből pénznemre formázás a meglévő formatterrel.
+- Dátumváltozás új lekérést indít; a lista kategóriaszűrője, keresése és lapozása nem módosítja a summary kérését.
 
-- Új kliens függvény: `getIncomeSummary(filters)` az `incomeApi` modulban.
-- Új komponens: `IncomeSummaryCard` (összesen, tételszám, átlag, kategóriánkénti lista).
-- A kártya a dashboard `from` / `to` / `category` szűrőit használja, és szűrőváltáskor újratölt; `q` (keresőszöveg) és lapozás **nem** hat rá.
-- Állapotok: betöltés, üres (`$0.00`, „Nincs adat"), hiba.
-- Megjelenítés: USD, `amount_cents / 100`, két tizedesre formázva (a meglévő formázó függvény újrahasznosítása).
-- Új, create/update/delete után a kártyát újra kell tölteni.
+### API / integrációs tesztek
+- A végpont a dátumtartományba eső, több kategóriába tartozó rekordokat helyesen aggregálja.
+- A tartományon kívüli rekordok nem számítanak bele.
+- Üres intervallum `200`-at és üres kategórialistát ad.
+- Hibás dátum és fordított intervallum `422`-t ad.
+- A válasz kategóriái determinisztikus sorrendben érkeznek.
 
-## 4. Teljesítmény indikátorok
+### E2E tesztek
+A meglévő E2E infrastruktúrát használva, izolált és takarítható tesztadatokkal:
+1. Hozz létre legalább két kategóriába tartozó bevételt eltérő dátummal.
+2. Nyisd meg az Income Records felületet, és állíts be olyan dátumtartományt, amely mindkét rekordot tartalmazza.
+3. Ellenőrizd, hogy a diagramon mindkét kategória szerepel, és a kategóriánkénti összeg és százalék a várt érték.
+4. Módosítsd a dátumtartományt úgy, hogy az egyik rekord kívülre kerüljön; ellenőrizd, hogy a diagram és a százalékok frissülnek.
+5. Ellenőrizd, hogy a lista kategóriaszűrője, keresője és lapozása nem változtatja meg a diagram adatait.
+6. Adj hozzá, módosíts, majd törölj egy bevételt; ellenőrizd, hogy a diagram minden művelet után a mentett adatokkal egyezik.
+7. Ellenőrizd az üres időszak állapotát.
 
-Alapja: **NFR-01** – összesítő számítás < 1 s normál körülmények között.
+### Performance tesztek
 
-| Mutató                                          | Cél                    | Megjegyzés                              |
-|-------------------------------------------------|------------------------|-----------------------------------------|
-| Válaszidő p50 (1 000 rekord)                    | < 30 ms                | API szinten, lokális Compose stack      |
-| Válaszidő p95 (10 000 rekord)                   | < 150 ms               | szűrés nélkül                           |
-| Válaszidő p95 (100 000 rekord)                  | < 500 ms               | felső határ, NFR-01 alatt marad         |
-| Hibaarány terhelés alatt                        | 0 %                    | 20 párhuzamos kérésnél                  |
-| Adatbázis round trip kérésenként                | 1                      | egyetlen aggregáló lekérdezés           |
-| Válasz mérete                                   | < 2 KB                 | kategóriák száma korlátos               |
-| Teljesítményromlás a rekordszámmal              | közel lineáris         | 10× adat → legfeljebb ~10× idő          |
-| Dashboard kártya megjelenési ideje (frontend)   | < 300 ms az API után   | mockolt API-val mérhető                 |
+A projekt meglévő performance tesztfuttatóját használd, dedikált tesztadatbázissal. A mérések a summary API-ra és a diagram adatainak megjelenítésére vonatkozzanak, ne a már létező lista API teljesítményét ismételjék.
 
-Az értékek kiinduló célok; az első mérés után pontosíthatók.
+| ID | Adatméret / terhelés | Elfogadási kritérium |
+|---|---|---|
+| PT-01 | 1 000 rekord, 1 kliens, 100 kérés | API p95 < 100 ms |
+| PT-02 | 10 000 rekord, 10 párhuzamos kliens, 30 s | API p95 < 250 ms, hibaarány < 1% |
+| PT-03 | 100 000 rekord, 20 párhuzamos kliens, 30 s | API p95 < 750 ms, hibaarány < 1% |
+| PT-04 | 100 000 rekord, dátumszűrt és szűretlen összesítés | mindkét lekérés helyes eredményt ad; rögzítsd a p95-öt |
+| PT-05 | Frontend, mockolt summary válasz | diagram és kategórialista megjelenése < 300 ms az API-válasz után |
 
-## 5. Tesztelési terv
-
-A feature úgy van felbontva, hogy mind a négy kért teszttípus külön, jól elkülönülő rétegen fusson.
-
-### 5.1 Unit teszt
-
-Cél: egy függvény/komponens izoláltan, adatbázis és hálózat nélkül (`cargo test`, `npm test`).
-
-| ID      | Rész      | Mit ellenőriz                                                                  |
-|---------|-----------|---------------------------------------------------------------------------------|
-| UT-01   | backend   | `build_summary`: összeg és darabszám helyes több kategóriánál                   |
-| UT-02   | backend   | átlag kerekítése (pl. `10001 / 2 = 5001` cent, fél felfelé)                     |
-| UT-03   | backend   | üres bemenet → minden érték 0, `by_category` üres, nincs nullával osztás        |
-| UT-04   | backend   | kategóriák sorrendje: összeg szerint csökkenő, azonos összegnél név szerint     |
-| UT-05   | backend   | `validate_summary_query`: `from > to` → hiba                                    |
-| UT-06   | backend   | `validate_summary_query`: ismeretlen kategória / hibás dátum → hiba             |
-| UT-07   | frontend  | `IncomeSummaryCard` helyesen formázza a centet USD-re (`512075` → `$5,120.75`)  |
-| UT-08   | frontend  | üres és hiba állapot megjelenítése                                              |
-
-### 5.2 Modul teszt
-
-Cél: egy teljes modul (itt: a summary végpont) a környezete nélkül, a határait mockolva/ellenőrizve.
-
-| ID      | Modul                              | Mit ellenőriz                                                              |
-|---------|------------------------------------|-----------------------------------------------------------------------------|
-| MT-01   | backend summary handler            | handler a repository réteg mockolt válaszával a várt JSON-t adja vissza     |
-| MT-02   | backend summary handler            | validációs hiba → `422` a szabványos hibaformátummal                        |
-| MT-03   | frontend `incomeApi.getIncomeSummary` | helyes query string építés (`from`, `to`, `category`), hibakezelés       |
-| MT-04   | frontend `IncomeSummaryCard`       | mockolt API-val: betöltés → adat → újratöltés szűrőváltáskor                |
-
-### 5.3 Integrációs teszt
-
-Cél: több valódi réteg együtt – backend + PostgreSQL, illetve teljes stack. A projekt meglévő Cucumber (`db-integration`, `e2e`) infrastruktúráját használja.
-
-Példa Gherkin (`db-integration/features/income_summary.feature`):
-
-```gherkin
-Feature: Income summary
-  As the income management application
-  I want to aggregate income records in the database
-  So that the summary matches the persisted data
-
-  Background:
-    Given the income database is available
-
-  Scenario: Summary totals match the persisted records
-    Given the following incomes are persisted
-      | alias        | amount_cents | category  | received_on |
-      | sum-salary   | 420050       | Salary    | 2026-01-05  |
-      | sum-freelance-1 | 50000     | Freelance | 2026-01-10  |
-      | sum-freelance-2 | 40025     | Freelance | 2026-01-20  |
-    When I request the income summary from "2026-01-01" to "2026-01-31"
-    Then the summary total is 510075 cents with 3 records
-    And the "Freelance" category total is 90025 cents
-
-  Scenario: Records outside the date range are excluded
-    Given an income dated "2025-12-31" is persisted
-    When I request the income summary from "2026-01-01" to "2026-01-31"
-    Then the summary does not include that income
-
-  Scenario: Empty range returns zeros
-    When I request the income summary from "1999-01-01" to "1999-01-02"
-    Then the summary total is 0 cents with 0 records
-
-  Scenario: Invalid range is rejected
-    When I request the income summary from "2026-02-01" to "2026-01-01"
-    Then the API responds with status 422
-```
-
-Az E2E (böngésző) szinten egy további forgatókönyv: bevétel felvétele → az összesítő kártya értéke a UI-n frissül, és egyezik az adatbázis tartalmával. A tesztek a meglévő konvenció szerint egyedi előtagú rekordokat (`sumbdd-*`) hoznak létre, és csak azokat takarítják el.
-
-### 5.4 Teljesítmény teszt
-
-Cél: az 4. fejezet célértékeinek ellenőrzése. Eszköz: pl. **k6** vagy `autocannon` (a Compose stack ellen, dedikált teszt adatbázissal).
-
-| ID      | Forgatókönyv                                                         | Elfogadási kritérium           |
-|---------|-----------------------------------------------------------------------|--------------------------------|
-| PT-01   | 1 000 rekord, 1 kliens, 100 kérés                                     | p95 < 50 ms                    |
-| PT-02   | 10 000 rekord, 10 párhuzamos kliens, 30 s                             | p95 < 150 ms, 0 % hiba         |
-| PT-03   | 100 000 rekord, 20 párhuzamos kliens, 30 s                            | p95 < 500 ms, 0 % hiba         |
-| PT-04   | adatnövekedés: 1k → 10k → 100k rekord ugyanazzal a lekérdezéssel      | közel lineáris növekedés       |
-| PT-05   | `EXPLAIN ANALYZE` a summary SQL-re 100k rekordnál                     | nincs szükségtelen szekvenciális többletmunka a szűrt esetben |
-
-Minimális k6 váz:
-
-```js
-import http from 'k6/http';
-import { check } from 'k6';
-
-export const options = {
-  vus: 20,
-  duration: '30s',
-  thresholds: {
-    http_req_failed: ['rate==0'],
-    http_req_duration: ['p(95)<500'],
-  },
-};
-
-export default function () {
-  const res = http.get(
-    'http://localhost:8081/api/incomes/summary?from=2026-01-01&to=2026-12-31'
-  );
-  check(res, { 'status is 200': (r) => r.status === 200 });
-}
-```
-
-## 6. Követhetőség
-
-| Követelmény | Lefedés                                         |
-|-------------|--------------------------------------------------|
-| UR-07       | UT-01..UT-04, MT-01, integrációs forgatókönyvek  |
-| NFR-01      | PT-01..PT-05                                     |
-| Validáció   | UT-05, UT-06, MT-02, „Invalid range" forgatókönyv|
-| UI          | UT-07, UT-08, MT-03, MT-04, E2E forgatókönyv     |
+A fenti időcélok kezdeti, lokális Compose környezetre vonatkozó célértékek, nem garantált production SLO-k. A tesztjelentés rögzítse a hardvert, adatbázis-adatméretet, kategóriaszámot és futtatási környezetet. A 100 000 rekordos esetben vizsgáld meg az `EXPLAIN ANALYZE` eredményt is; indexet csak mérés alapján adj hozzá.
 
 ## 7. Elfogadási kritériumok
 
-- A `GET /api/incomes/summary` a 3.1 pont szerint működik, a példa válasz formátumát adja.
-- Az összeg, darabszám és kategóriabontás minden esetben egyezik az adatbázisban tárolt rekordokkal.
-- Üres tartomány `200`-at és nullákat ad, hibás bemenet `422`-t.
-- A dashboardon az összesítő kártya követi a dátum- és kategóriaszűrőt, és CRUD művelet után frissül.
-- Minden unit, modul és integrációs teszt zöld a CI-ban; a teljesítményteszt eléri a 4. fejezet értékeit.
+- A kiválasztott dátumtartomány bevételei kategóriánként, helyes összeggel és százalékkal jelennek meg pie charton.
+- A kategóriaértékek összege megegyezik a summary teljes összegével; a százalékok számítása nullaösszegű adatoknál is biztonságos.
+- A diagram dátumváltásra és CRUD-műveletekre frissül.
+- A lista kategóriaszűrője, keresése és lapozása nem befolyásolja a diagramot.
+- Az üres, betöltési és hibaállapotok kezeltek.
+- Az új unit, API/integrációs, E2E és performance tesztek futtathatók a projekt meglévő tesztinfrastruktúrájával.
+- A meglévő Income Records funkciók és tesztek változatlanul működnek.
 
-## 8. Kockázatok és későbbi bővítés
+## 8. Kockázatok
 
-- **Nagy adatmennyiség:** ha a mérés lassú, index vagy materializált összesítés jöhet szóba.
-- **Kerekítés:** az átlag kerekítési szabályát egyszer kell rögzíteni (UT-02), hogy ne térjen el UI és API.
-- **Bővítés:** havi bontás (`by_month`), kiadások és nettó egyenleg, ha a kiadás-modul elkészül.
+- Nagy rekordmennyiségnél az aggregáció teljesítményét mérni kell; indexelés csak a mérések alapján történjen.
+- A százalékok kerekítése miatt a kijelzett szeletek összege 100%-tól minimálisan eltérhet.
+- Ha a dátumintervallum nincs megadva, a végpont a teljes rendelkezésre álló időszakot összesítse; a UI ezt egyértelműen jelezze.
