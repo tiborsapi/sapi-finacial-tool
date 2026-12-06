@@ -16,6 +16,23 @@ jobs:
   backend:
     name: Backend checks
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: finance_db
+          POSTGRES_USER: finance
+          POSTGRES_PASSWORD: finance_dev_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U finance -d finance_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # The API integration tests create a fresh, migrated database per test.
+      DATABASE_URL: postgres://finance:finance_dev_password@localhost:5432/finance_db
     steps:
       - name: Check out repository
         uses: actions/checkout@v4

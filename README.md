@@ -64,13 +64,23 @@ docker compose up --build --force-recreate backend frontend
 
 ## Backend and frontend tests
 
-These unit and component tests do not require Docker or a running database.
+The backend unit tests and the frontend component tests do not require Docker or a running database.
 
-Run the backend tests from the repository root:
+Run the backend unit tests from the repository root:
 
 ```powershell
-cargo test --manifest-path backend/Cargo.toml
+cargo test --manifest-path backend/Cargo.toml --lib
 ```
+
+The backend API integration tests (`backend/tests`) run the HTTP application against PostgreSQL. Each test gets its own freshly migrated database, so the tests are isolated and run in parallel in about a second. Start the database with `docker compose up -d db`, then run every backend test:
+
+```powershell
+$env:DATABASE_URL = "postgres://finance:finance_dev_password@localhost:5433/finance_db"
+cargo test --manifest-path backend/Cargo.toml --all-targets
+Remove-Item Env:DATABASE_URL
+```
+
+CI runs the full backend suite against a PostgreSQL service container.
 
 Run the frontend component tests:
 
@@ -80,7 +90,7 @@ npm ci
 npm test
 ```
 
-The backend tests cover income input normalization and validation, listing filter and pagination constraints, sort-field allowlisting, and API error status mapping. The frontend tests exercise create/edit/delete UI flows, amount validation, and search, category/date filtering, sorting, and pagination using a mocked API. Use the E2E suite below to test the integrated application against PostgreSQL and a real browser.
+The backend tests cover income input normalization and validation, listing filter and pagination constraints, sort-field allowlisting, and API error status mapping. The invoice tests cover input validation, status transitions, overdue detection, and error mapping at unit level, and CRUD, duplicate numbers, income links, filtering, pagination, totals, and audit events at API level. The frontend tests exercise create/edit/delete UI flows, amount validation, and search, category/date filtering, sorting, and pagination using a mocked API. Use the E2E suite below to test the integrated application against PostgreSQL and a real browser.
 
 ## PostgreSQL database integration tests
 
