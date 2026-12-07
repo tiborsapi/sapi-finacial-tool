@@ -20,7 +20,7 @@ async function addBudget(world, alias, category, month, limit, spent) {
   await world.page.getByRole('button', { name: /Add budget/ }).click();
   const dialog = world.page.getByRole('dialog');
   await dialog.getByLabel('Category').selectOption(category);
-  await dialog.getByLabel('Month').fill(month);
+  await dialog.getByLabel('Month', { exact: true }).fill(month);
   await dialog.getByLabel(/Monthly limit/).fill(limit);
   await dialog.getByLabel(/Spent so far/).fill(spent);
   await dialog.getByLabel(/Note/).fill(note);
