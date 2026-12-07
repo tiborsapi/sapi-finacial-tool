@@ -176,7 +176,7 @@ All existing states keep their behaviour and gain translations. A failed languag
 ```mermaid
 flowchart LR
   subgraph Browser
-    UI[React UI] --> I18N[I18nProvider<br/>en / hu dictionaries]
+    UI[React UI] --> I18N[i18next<br/>en / hu dictionaries]
     UI --> PREF[(localStorage<br/>language, display currency)]
   end
   UI -- "/api/incomes?display_currency=HUF" --> API[Axum API]
@@ -326,15 +326,16 @@ New module `frontend/src/i18n/`:
 |---|---|
 | `en.ts` | English dictionary, the source of truth for the key set. |
 | `hu.ts` | Hungarian dictionary, typed as `Messages` so a missing or extra key is a compile error. |
-| `index.tsx` | `I18nProvider` and the `useI18n()` hook: `t(key, params)`, `formatMoney`, `formatDate`, `formatNumber`, `language`, `setLanguage`. |
+| `index.ts` | Initialises i18next and lists the supported languages with their names and locales. |
+| `format.ts` | Locale-aware money and date formatting and the amount parser. |
 
 Decisions:
 
-- **No new dependency.** The application has roughly 60 strings and two languages. A small typed provider is enough, and the key check is done by the compiler. Moving to `react-i18next` becomes worthwhile if more than about three languages or complex plural rules appear.
-- **Formatting uses `Intl`:** `Intl.NumberFormat(locale, { style: 'currency', currency })` for money, `Intl.DateTimeFormat` for dates, and `Intl.PluralRules` for "1 record / 2 records".
-- **Interpolation:** `t('delete.confirm', { name })` with `{name}` placeholders. Strings are never built by concatenation, because word order differs between languages.
+- **Library: `i18next` with `react-i18next` and `i18next-browser-languagedetector`.** It provides interpolation, plural forms, language detection and persistence, so none of these has to be written and maintained by hand. The dictionaries are TypeScript objects, which lets the compiler check that all languages have the same keys.
+- **Formatting uses `Intl`:** `Intl.NumberFormat` for money and `Intl.DateTimeFormat` for dates. Plural forms ("1 record / 2 records") use the i18next `_one` / `_other` keys.
+- **Interpolation:** `t('confirm.delete', { name })` with `{{name}}` placeholders. Strings are never built by concatenation, because word order differs between languages.
 - **Categories:** the stored value stays English. The label is looked up as `category.<value>` (`category.Salary` → "Fizetés"). Filters and API calls keep sending the English value.
-- **Errors:** the frontend looks up `error.<code>` and falls back to the server's English `error` text, then to a generic message.
+- **Errors:** the frontend looks up `errors.api.<code>` and falls back to the server's English `error` text, then to a generic message.
 - **Side effects of switching:** `document.documentElement.lang` and `document.title` are updated, and the choice is stored under `finwell.language`.
 - **Default language:** `hu` when `navigator.language` starts with `hu`, otherwise `en`.
 
@@ -356,7 +357,7 @@ Decisions:
 | `backend/migrations/` | `0002_add_currency_and_rates.sql`. |
 | `frontend/src/App.tsx` | Replace hard-coded strings and `formatMoney`/`formatDate`; add the language and currency selectors and the currency field. |
 | `frontend/src/incomeApi.ts` | New fields, parameters and error codes. |
-| `frontend/src/main.tsx` | Wrap the app in `I18nProvider`. |
+| `frontend/package.json` | Add `i18next`, `react-i18next` and `i18next-browser-languagedetector`. |
 | `e2e/`, `db-integration/` | New scenarios (section 8); existing ones keep running in English. |
 
 ## 7. Implementation plan
