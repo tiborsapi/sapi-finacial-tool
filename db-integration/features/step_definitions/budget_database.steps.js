@@ -3,7 +3,10 @@ const assert = require('node:assert/strict');
 
 After(async function () {
   if (this.database) {
-    await this.database.query("DELETE FROM budgets WHERE description LIKE 'dbbdd-%'");
+    const exists = await this.database.query("SELECT to_regclass('public.budgets') AS tbl");
+    if (exists.rows[0]?.tbl) {
+      await this.database.query("DELETE FROM budgets WHERE description LIKE 'dbbdd-%'");
+    }
   }
 });
 
