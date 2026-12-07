@@ -37,6 +37,8 @@ The local database is available on port `5433` with database `finance_db`, user 
 
 The API is available under `/api/incomes`: `GET` lists records (with `q`, `category`, `from`, `to`, `page`, `per_page`, `sort_by`, and `sort_order` query parameters); `POST` creates; `GET /api/incomes/:id` reads one; `PUT` updates; and `DELETE` removes a record. Use `amount_cents` in request bodies to avoid floating-point rounding.
 
+`GET /api/incomes/summary` returns the income totals per category for the income-by-category pie chart. It accepts only the optional inclusive `from` and `to` dates (`YYYY-MM-DD`); the list's `category`, `q`, paging and sorting parameters are ignored on purpose so the chart always shows the distribution of the whole period. The response is `{ from, to, total_cents, by_category: [{ category, total_cents, count }] }`, ordered by total descending and then by category name. An empty period returns `200` with `total_cents: 0` and `by_category: []`; a malformed date or `from` after `to` returns `422`. The dashboard calculates each category's percentage as `category_total / total * 100` and shows it with one decimal place. Without dates the summary covers all time.
+
 Stop the containers with `./scripts/dev.ps1 down` on PowerShell or `./scripts/dev.sh down` on macOS/Linux. To follow logs, use the `logs` action. The PostgreSQL data volume is retained when containers stop; remove it only when you want to reset local development data:
 
 ```sh
@@ -80,6 +82,8 @@ npm ci
 npm test
 ```
 
+The backend tests also cover the summary: date validation, category ordering, totals, and the JSON shape. The frontend tests cover the pie chart (percentages, empty/loading/error states, refreshing on date changes and after create/update/delete, and independence from the list filters), including the PT-05 render-time check.
+
 The backend tests cover income input normalization and validation, listing filter and pagination constraints, sort-field allowlisting, and API error status mapping. The frontend tests exercise create/edit/delete UI flows, amount validation, and search, category/date filtering, sorting, and pagination using a mocked API. Use the E2E suite below to test the integrated application against PostgreSQL and a real browser.
 
 ## PostgreSQL database integration tests
@@ -109,6 +113,19 @@ Remove-Item Env:DB_TEST_DATABASE_URL
 ```
 
 The selected database must already have the backend migration applied. Use a disposable or dedicated test database; do not point this suite at production.
+
+## Income summary performance tests
+
+The `perf` suite measures `GET /api/incomes/summary` with 1 000, 10 000, and 100 000 seeded rows (PT-01 to PT-04), reports p50/p95/max latency and error rate, checks the API result against SQL, prints `EXPLAIN ANALYZE` for the 100 000-row case, and exits non-zero when a target is missed. The targets are initial values for the local Compose stack, not production SLOs. It removes only its own `perf-*` rows, but the summary aggregates every income, so use a dedicated test database.
+
+```sh
+docker compose up --build
+cd perf
+npm ci
+npm test
+```
+
+Set `PERF_BASE_URL` (default `http://localhost:8081`), `PERF_DATABASE_URL`, `PERF_ONLY=PT-01,PT-04` to run a subset, or `PERF_THRESHOLD_FACTOR=2` on a slower machine. The frontend render-time check (PT-05) runs with the frontend tests.
 
 ## Gherkin end-to-end tests
 
@@ -183,5 +200,7 @@ Use headed mode when you want to watch the browser interactions while the tests 
 
 The defaults expect the app at `http://localhost:8081` and the development database at `postgresql://finance:finance_dev_password@localhost:5433/finance_db`.
 Override these with `E2E_BASE_URL` and `E2E_DATABASE_URL` when using a dedicated test stack/database. Scenarios create uniquely prefixed `bdd-*` records and remove only those records during cleanup. Run against a disposable or dedicated test database, not production. Backend log assertions read `docker compose logs backend`, so run the test command from this repository's `e2e` directory while the Compose stack is available.
+
+The category chart has its own scenarios: [e2e/features/income_category_chart.feature](./e2e/features/income_category_chart.feature) drives the browser, and [e2e/features/income_summary_api.feature](./e2e/features/income_summary_api.feature) (tagged `@api`, no browser needed) tests the summary endpoint against PostgreSQL. These scenarios use a private far-future year per scenario so they stay isolated from other data.
 
 The Gherkin scenarios are in [e2e/features/income.feature](./e2e/features/income.feature); their Playwright, PostgreSQL, and Docker log steps are in [e2e/features/step_definitions/income.steps.js](./e2e/features/step_definitions/income.steps.js).

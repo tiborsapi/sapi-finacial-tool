@@ -36,6 +36,33 @@ class IncomeWorld {
     this.sourcePrefix = `bdd-${randomUUID()}`;
     this.incomeIds = new Map();
     this.incomeAmounts = new Map();
+    // Category summaries aggregate every income in a date range, so scenarios
+    // that check them use a private far-future year to stay isolated from any
+    // other data in the database.
+    this.windowYear = 2100 + Math.floor(Math.random() * 800);
+  }
+
+  /** Replaces the YEAR placeholder of a feature file with this scenario's private year. */
+  withYear(text) {
+    return String(text).replaceAll('YEAR', String(this.windowYear));
+  }
+
+  async createIncomeThroughApi({ alias, amountCents, category, receivedOn }) {
+    const response = await fetch(`${this.baseUrl}/api/incomes`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        amount_cents: Number(amountCents),
+        source: this.sourceFor(alias),
+        category,
+        description: null,
+        received_on: this.withYear(receivedOn),
+      }),
+    });
+    if (response.status !== 201) {
+      throw new Error(`Creating ${alias} returned HTTP ${response.status}: ${await response.text()}`);
+    }
+    return response.json();
   }
 
   sourceFor(alias) {
@@ -63,13 +90,16 @@ class IncomeWorld {
 
 setWorldConstructor(IncomeWorld);
 
-Before(async function () {
+Before(async function ({ pickle }) {
   this.dockerAvailable = await dockerAvailable();
-  if (!browser) browser = await chromium.launch({ headless: process.env.PWDEBUG !== '1' });
   const database = new Client({ connectionString: this.databaseUrl });
   await database.connect();
   await database.query('SELECT 1 FROM incomes LIMIT 0');
   this.database = database;
+
+  // API-level scenarios (tagged @api) talk to the backend directly and do not need a browser.
+  if (pickle.tags.some((tag) => tag.name === '@api')) return;
+  if (!browser) browser = await chromium.launch({ headless: process.env.PWDEBUG !== '1' });
   this.context = await browser.newContext();
   this.page = await this.context.newPage();
 });
