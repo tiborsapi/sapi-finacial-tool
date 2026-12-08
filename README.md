@@ -56,6 +56,8 @@ The workflow checks out the public project submodules, uses disposable PostgreSQ
 
 The frontend dev server proxies `/api` requests to `http://localhost:8080` by default. Set `VITE_API_PROXY_TARGET` when the backend is hosted elsewhere. When using Docker Compose, use <http://localhost:8081> to serve the frontend and backend under the same origin; the direct ports are optional shortcuts.
 
+Invoice management is available at `/invoices`. It supports invoice CRUD, payment status changes, overdue status calculation, and optional transaction references. See [docs/invoice-management.md](docs/invoice-management.md) and run `performance/invoices.js` with k6 for the performance scenario.
+
 If the income API returns `404` after updating the code, recreate the development containers so the backend routes and frontend proxy configuration are refreshed:
 
 ```sh
@@ -181,7 +183,7 @@ Use headed mode when you want to watch the browser interactions while the tests 
 
 ### Environment notes
 
-The defaults expect the app at `http://localhost:8081` and the development database at `postgresql://finance:finance_dev_password@localhost:5433/finance_db`.
+The defaults expect the app at `http://localhost:8081` and the development database at `postgresql://finance:finance_dev_password@127.0.0.1:5433/finance_db`.
 Override these with `E2E_BASE_URL` and `E2E_DATABASE_URL` when using a dedicated test stack/database. Scenarios create uniquely prefixed `bdd-*` records and remove only those records during cleanup. Run against a disposable or dedicated test database, not production. Backend log assertions read `docker compose logs backend`, so run the test command from this repository's `e2e` directory while the Compose stack is available.
 
 The Gherkin scenarios are in [e2e/features/income.feature](./e2e/features/income.feature); their Playwright, PostgreSQL, and Docker log steps are in [e2e/features/step_definitions/income.steps.js](./e2e/features/step_definitions/income.steps.js).

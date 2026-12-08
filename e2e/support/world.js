@@ -29,16 +29,21 @@ setDefaultTimeout(30_000);
 
 class IncomeWorld {
   constructor() {
-    this.baseUrl = process.env.E2E_BASE_URL || 'http://localhost:8081';
+    this.baseUrl = process.env.E2E_BASE_URL || 'http://127.0.0.1:8081';
     this.databaseUrl =
       process.env.E2E_DATABASE_URL ||
-      'postgres://finance:finance_dev_password@localhost:5433/finance_db';
+      'postgres://finance:finance_dev_password@127.0.0.1:5433/finance_db';
     this.sourcePrefix = `bdd-${randomUUID()}`;
     this.incomeIds = new Map();
     this.incomeAmounts = new Map();
+    this.invoiceNumbers = new Set();
   }
 
   sourceFor(alias) {
+    return `${this.sourcePrefix}-${alias}`;
+  }
+
+  invoiceNumberFor(alias) {
     return `${this.sourcePrefix}-${alias}`;
   }
 
@@ -81,6 +86,9 @@ After(async function () {
       await this.database.query('DELETE FROM incomes WHERE source LIKE $1', [
         `${this.sourcePrefix}-%`,
       ]);
+      for (const invoiceNumber of this.invoiceNumbers) {
+        await this.database.query('DELETE FROM invoices WHERE invoice_number = $1', [invoiceNumber]);
+      }
     } catch (error) {
       cleanupError = error;
     } finally {

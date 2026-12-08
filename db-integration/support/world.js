@@ -7,7 +7,7 @@ const {
 } = require('@cucumber/cucumber');
 const { Client } = require('pg');
 
-const defaultDatabaseUrl = 'postgres://finance:finance_dev_password@localhost:5433/finance_db';
+const defaultDatabaseUrl = 'postgres://finance:finance_dev_password@127.0.0.1:5433/finance_db';
 
 setDefaultTimeout(15_000);
 
@@ -17,6 +17,7 @@ class DatabaseWorld {
     this.sourcePrefix = `dbbdd-${randomUUID()}`;
     this.incomeIds = new Map();
     this.incomeData = new Map();
+    this.invoiceIds = new Map();
   }
 
   sourceFor(alias) {
@@ -46,6 +47,9 @@ After(async function () {
   let cleanupError;
   try {
     await this.database.query('DELETE FROM public.incomes WHERE source LIKE $1', [
+      `${this.sourcePrefix}-%`,
+    ]);
+    await this.database.query('DELETE FROM public.invoices WHERE invoice_number LIKE $1', [
       `${this.sourcePrefix}-%`,
     ]);
     const remaining = await this.database.query(
