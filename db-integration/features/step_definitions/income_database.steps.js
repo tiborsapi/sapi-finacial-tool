@@ -168,3 +168,41 @@ Then('the {string} income was not persisted', async function (alias) {
   ]);
   assert.equal(result.rowCount, 0);
 });
+
+Then('the {string} income has the currency {string}', async function (alias, currency) {
+  const result = await this.database.query('SELECT currency FROM incomes WHERE id = $1', [
+    this.incomeIds.get(alias),
+  ]);
+  assert.equal(result.rows[0].currency, currency);
+});
+
+When('I attempt to store an income with the currency {string}', async function (currency) {
+  try {
+    await this.database.query(
+      `INSERT INTO incomes (id, amount_cents, currency, source, category, received_on)
+       VALUES (gen_random_uuid(), 100, $1, $2, 'Other', CURRENT_DATE)`,
+      [currency, this.sourceFor('bad-currency')],
+    );
+    this.insertError = undefined;
+  } catch (error) {
+    this.insertError = error;
+  }
+});
+
+When('I attempt to store a {string} exchange rate of {int}', async function (currency, rate) {
+  try {
+    await this.database.query(
+      `INSERT INTO exchange_rates (rate_date, currency, rate, source)
+       VALUES (DATE '1999-01-01', $1, $2, 'manual')`,
+      [currency, rate],
+    );
+    this.insertError = undefined;
+  } catch (error) {
+    this.insertError = error;
+  }
+});
+
+Then('the database rejects the row because of a check constraint', function () {
+  assert.ok(this.insertError, 'Expected the insert to fail');
+  assert.equal(this.insertError.code, '23514');
+});

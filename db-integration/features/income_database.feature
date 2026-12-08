@@ -28,3 +28,15 @@ Feature: Income database
       | alias          | amount |
       | zero-amount    | 0      |
       | negative-amount | -1     |
+
+  Scenario: An income stored without a currency is recorded in USD
+    When I insert a "legacy" income of 100 cents in category "Other" received on "2026-05-01"
+    Then the "legacy" income has the currency "USD"
+
+  Scenario: The database rejects a malformed currency code
+    When I attempt to store an income with the currency "usd"
+    Then the database rejects the row because of a check constraint
+
+  Scenario: The database rejects a non-positive exchange rate
+    When I attempt to store a "USD" exchange rate of 0
+    Then the database rejects the row because of a check constraint
