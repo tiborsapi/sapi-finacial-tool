@@ -27,24 +27,25 @@ async function dockerAvailable() {
 
 setDefaultTimeout(30_000);
 
-class IncomeWorld {
+class FinanceWorld {
   constructor() {
     this.baseUrl = process.env.E2E_BASE_URL || 'http://localhost:8081';
     this.databaseUrl =
       process.env.E2E_DATABASE_URL ||
       'postgres://finance:finance_dev_password@localhost:5433/finance_db';
     this.sourcePrefix = `bdd-${randomUUID()}`;
-    this.incomeIds = new Map();
-    this.incomeAmounts = new Map();
+    this.recordIds = new Map();
+    this.amounts = new Map();
   }
 
   sourceFor(alias) {
     return `${this.sourcePrefix}-${alias}`;
   }
 
-  async findIncome(alias) {
+  /** `table` is a trusted constant ('incomes' or 'expenses'), never user input. */
+  async findRecord(table, alias) {
     const result = await this.database.query(
-      'SELECT id, amount_cents, source, category, description, received_on FROM incomes WHERE source = $1',
+      `SELECT id, amount_cents, source, category, description, received_on FROM ${table} WHERE source = $1`,
       [this.sourceFor(alias)],
     );
     return result.rows[0];
@@ -61,7 +62,26 @@ class IncomeWorld {
   }
 }
 
-setWorldConstructor(IncomeWorld);
+setWorldConstructor(FinanceWorld);
+
+/**
+ * Bank import scenarios upload the made-up fixture statements under a file name that
+ * starts with the scenario prefix. Remove those imports with everything they created.
+ * Fixture bank references are fixed, so a leftover would block the next run.
+ */
+async function removeBankImports(database, fileNamePattern) {
+  const batches = 'SELECT id FROM import_batches WHERE file_name LIKE $1';
+  for (const table of ['incomes', 'expenses']) {
+    await database.query(`DELETE FROM ${table} WHERE import_batch_id IN (${batches})`, [fileNamePattern]);
+  }
+  await database.query(
+    `DELETE FROM deposit_ledger WHERE batch_id IN (${batches}) OR closed_batch_id IN (${batches})`,
+    [fileNamePattern],
+  );
+  await database.query('DELETE FROM import_batches WHERE file_name LIKE $1', [fileNamePattern]);
+  // Choices remembered for the fixtures' made-up names ("Example …").
+  await database.query(`DELETE FROM learned_categories WHERE key LIKE '%=EXAMPLE %'`);
+}
 
 Before(async function () {
   this.dockerAvailable = await dockerAvailable();
@@ -69,7 +89,10 @@ Before(async function () {
   const database = new Client({ connectionString: this.databaseUrl });
   await database.connect();
   await database.query('SELECT 1 FROM incomes LIMIT 0');
+  await database.query('SELECT 1 FROM expenses LIMIT 0');
   this.database = database;
+  // Leftovers of an earlier, interrupted run (all E2E prefixes start with "bdd-").
+  await removeBankImports(database, 'bdd-%.pdf');
   this.context = await browser.newContext();
   this.page = await this.context.newPage();
 });
@@ -78,9 +101,12 @@ After(async function () {
   let cleanupError;
   if (this.database) {
     try {
-      await this.database.query('DELETE FROM incomes WHERE source LIKE $1', [
-        `${this.sourcePrefix}-%`,
-      ]);
+      for (const table of ['incomes', 'expenses']) {
+        await this.database.query(`DELETE FROM ${table} WHERE source LIKE $1`, [
+          `${this.sourcePrefix}-%`,
+        ]);
+      }
+      await removeBankImports(this.database, `${this.sourcePrefix}-%`);
     } catch (error) {
       cleanupError = error;
     } finally {

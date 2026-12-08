@@ -78,6 +78,38 @@ The user shall be able to edit or delete an existing transaction without corrupt
 
 The system shall allow the user to assign a category to each transaction to improve organization and reporting.
 
+### FR-11: Read a Banca Transilvania statement
+
+The system shall read a BT PDF statement in the browser, including statements that span several months and statements protected by a password (asking for the password, and saying when it is wrong). It shall follow the reading procedure in "Reading and categorizing Banca Transilvania statement PDFs" (column detection, day blocks, page breaks, statement summaries).
+
+### FR-12: Completeness self-check
+
+Before anything is imported, the system shall compare the transactions it read with the bank's own printed daily totals (RULAJ ZI) and running balance (SOLD FINAL ZI) and show one of three results: every day matches; K of N days do not add up (those rows are marked); or the Debit/Credit columns were not found and directions were guessed.
+
+### FR-13: Automatic categorization with remembered choices
+
+Each transaction shall get a name, an optional note and a suggested bank category from the guide's rule lists. Money moved between the holder's own accounts shall default to "don't import". A category the user chooses for a name shall be remembered and applied first on later imports. Bank categories shall map onto the application's income and expense categories, and the detailed bank category shall be kept.
+
+### FR-14: Review before import
+
+The user shall review every row before saving: tick or untick it, change its category (which also changes every row with the same name), or mark it "don't import". Rows that need a decision shall be listed under a filter and marked.
+
+### FR-15: No duplicate imports
+
+A bank transaction shall never be stored twice. Rows already imported (same bank reference, or same direction, date, amount and name) shall be shown as already in the app and not imported again. A row that matches an entry typed by hand shall be flagged and left unticked.
+
+### FR-16: Deposits count only their interest
+
+Money moved into a term deposit, and a cancelled deposit coming back, shall not be income or spending. When a deposit matures, only the interest shall be imported, using the amount put in from the same file or from an earlier import; when it is unknown, the user shall be asked for it.
+
+### FR-17: Import history and revert
+
+Each import shall be listed with what was read, imported, left out and already present. An import shall be revertible for 30 days, after a confirmation and typing the word REVERT, removing only that import's entries. A reverted import may then be removed from the history.
+
+### FR-18: Imported entries and currency
+
+Imported entries shall be stored in lei (RON) and shown with their currency; totals in different currencies shall be shown side by side, never added together. Imported entries shall not be edited or deleted one by one; only their category may be changed.
+
 ## 4. Non-functional requirements
 
 ### NFR-01: Performance
@@ -242,6 +274,10 @@ The system shall ensure that each user can access only their own financial data.
 ### SPR-04: Privacy by design
 
 The system shall be designed to store as little sensitive data as needed and to minimize exposure risk.
+
+### SPR-05: Local processing of bank statements
+
+Bank statement files shall be processed on the user's device only. The statement PDF, its full detail text, the account holder and the statement password shall not be sent to the backend or to any third party, and no external service (including content delivery networks) shall be contacted while reading it. Backend logs for imports shall contain identifiers and counts only, never names or amounts.
 
 ## 8. Compliance considerations
 
