@@ -1,0 +1,5 @@
+node_modules/
+.DS_Store
+
+# Bank statements are private: never commit one. The made-up test statements live in frontend/.
+*.pdf

@@ -42,7 +42,10 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy, rustfmt
+          components: clippy, rustfmt, llvm-tools-preview
+
+      - name: Install cargo-llvm-cov
+        uses: taiki-e/install-action@cargo-llvm-cov
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
@@ -55,8 +58,8 @@ jobs:
       - name: Run Clippy
         run: cargo clippy --manifest-path backend/Cargo.toml --all-targets --all-features -- -D warnings
 
-      - name: Run backend tests (unit and PostgreSQL-backed API tests)
-        run: cargo test --manifest-path backend/Cargo.toml --all-targets -- --include-ignored
+      - name: Run backend tests with coverage (unit and PostgreSQL-backed API tests)
+        run: cargo llvm-cov --manifest-path backend/Cargo.toml --all-targets --summary-only -- --include-ignored
 
       - name: Build release backend
         run: cargo build --manifest-path backend/Cargo.toml --release
@@ -81,9 +84,18 @@ jobs:
         working-directory: frontend
         run: npm ci
 
-      - name: Run frontend tests
+      - name: Run frontend tests with coverage
+        # Fails below 90% lines/branches/functions on the bank import code (see vite.config.ts).
         working-directory: frontend
-        run: npm test
+        run: npm run test:coverage
+
+      - name: Upload frontend coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-coverage
+          path: frontend/coverage
+          if-no-files-found: ignore
 
       - name: Build frontend
         working-directory: frontend

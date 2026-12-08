@@ -97,6 +97,29 @@ DATABASE_URL=postgres://finance:finance_dev_password@localhost:5433/finance_db \
   cargo test --manifest-path backend/Cargo.toml -- --include-ignored
 ``` The frontend tests exercise create/edit/delete UI flows, amount validation, and search, category/date filtering, sorting, and pagination using a mocked API. Use the E2E suite below to test the integrated application against PostgreSQL and a real browser.
 
+## Bank statement import
+
+The **Bank import** page (`/import`) reads a Banca Transilvania PDF statement exported from BT Pay and imports it into income and expenses after you review every row. The PDF is read in your browser with pdf.js (its worker is bundled, so no CDN is contacted); only the rows you import are sent to the local backend. Statements are never committed: `*.pdf` is in `.gitignore`, except the made-up test statements.
+
+The design is in [detailed_design.md](./detailed_design.md) section 11. Its tests on each layer:
+
+| Layer | Command | Where |
+|---|---|---|
+| Frontend unit, PDF integration and component tests | `cd frontend && npm test` | `src/bankImport/*.test.ts`, `src/BankImportPage.test.tsx`, `src/BankRows.test.tsx` |
+| Frontend coverage (fails below 90% on the import code) | `cd frontend && npm run test:coverage` | report in `frontend/coverage/` |
+| Backend unit and API tests | see above (`-- --include-ignored`) | `backend/src/api/bank_import/` |
+| Database scenarios | see below | `db-integration/features/bank_import_database.feature` |
+| Browser scenarios, including the privacy checks | see below | `e2e/features/bank_import.feature` |
+
+The test statements are made up. They are described in `frontend/src/bankImport/fixtures/statements.ts` and written to `frontend/src/bankImport/fixtures/pdf/` by:
+
+```sh
+cd frontend
+npm run fixtures
+```
+
+The same descriptions feed the parser unit tests, so the PDFs and the expected results cannot drift apart.
+
 ## PostgreSQL database integration tests
 
 The `db-integration` suite uses Cucumber/Gherkin and connects directly to PostgreSQL. It verifies the migrated income and expense tables, their constraints and indexes, rejection of non-positive amounts, and rejection of missing required fields. Persistence behaviour (create, update, delete, listing, and re-applying the migrations) is covered by the backend API tests, which run against PostgreSQL. Tests insert records with unique `dbbdd-*` source prefixes and remove only those records during cleanup.

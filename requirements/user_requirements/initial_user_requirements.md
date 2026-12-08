@@ -86,6 +86,14 @@ The system shall retain user-entered financial data between sessions so that rec
 
 The system shall validate entered values to prevent invalid or incomplete financial records, such as negative amounts, missing dates, or empty transaction types.
 
+### UR-11: Bank statement import
+
+The user shall be able to import a multi-month PDF statement exported from the Banca Transilvania (BT Pay) app, so that the money that came in becomes income records and the money that went out becomes expense records, each with a suggested category the user can review before saving.
+
+### UR-12: Bank data stays on the user's machine
+
+The statement file and the banking details in it shall never be sent to any third party. The PDF shall be read on the user's own device; only the transactions the user decides to import shall be saved, in the application's own local database.
+
 ## 5. Functional priorities
 
 ### Must have for MVP
