@@ -19,6 +19,7 @@ class DatabaseWorld {
     this.sourcePrefix = `dbbdd-${randomUUID()}`;
     this.recordIds = new Map();
     this.recordData = new Map();
+    this.batchIds = new Map();
   }
 
   sourceFor(alias) {
@@ -61,6 +62,11 @@ After(async function () {
         throw new Error(`Database BDD cleanup left ${remaining.rows[0].count} test rows in ${table}`);
       }
     }
+    // Bank import tables: rows are gone above, so the batches can go last.
+    const prefix = `${this.sourcePrefix}-%`;
+    await this.database.query('DELETE FROM public.deposit_ledger WHERE account LIKE $1', [prefix]);
+    await this.database.query('DELETE FROM public.learned_categories WHERE key LIKE $1', [prefix]);
+    await this.database.query('DELETE FROM public.import_batches WHERE file_name LIKE $1', [prefix]);
   } catch (error) {
     cleanupError = error;
   }
