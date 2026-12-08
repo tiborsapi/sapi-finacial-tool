@@ -20,12 +20,13 @@ The design follows the architecture described in the project requirements and ar
 - Persist records in PostgreSQL
 - Validate incoming API payloads
 - Log create, update, and delete audit events
+- Manage issued and received invoices, their payment status and overdue state, and link issued invoices to incomes (section 11)
 
 ### Outside the current implementation
 
 - authentication and user accounts
 - expense tracking
-- invoice management
+- invoice attachments (PDF), VAT and multi-currency invoices
 - multi-user access control
 - monthly financial summary beyond the income dashboard
 - advanced reporting and analytics
@@ -258,7 +259,62 @@ The requirement-to-design traceability for the implemented income subsystem is r
   UR-01 to UR-10)
 - technical requirements (
   FR-xx, NFR-xx, TAR-xx, QR-xx)
-- design elements (D-01 to D-08)
+- design elements (D-01 to D-12; D-11 is the invoice subsystem)
 - tests and test status
 
 This traceability matrix is the authoritative record tying specification, design, and verification evidence together.
+
+## 11. Invoice subsystem
+
+Requirements: UR-05 and FR-05 (invoices linked to transactions), with UR-02, UR-06, UR-10 and NFR-01/NFR-07. The feature proposal and full test plan are in `plan/feature_invoices.md`.
+
+### 11.1 Data model
+
+Migration `backend/migrations/0003_create_invoices.sql` creates the `invoices` table: `id`, `invoice_number`, `direction` (`issued` / `received`), `partner_name`, `amount_cents`, `issue_date`, `due_date`, `status` (`open` / `paid` / `cancelled`), `paid_on`, `description`, `income_id`, `created_at`, `updated_at`.
+
+The business rules are enforced by the database as well as by the backend, so not even direct SQL can store an invalid invoice:
+
+- `amount_cents > 0`; known `direction` and `status` values;
+- `invoices_due_after_issue`: `due_date >= issue_date`;
+- `invoices_paid_on_matches_status`: a paid invoice has a `paid_on` no earlier than its issue date, any other invoice has none;
+- `invoices_income_only_when_issued`: only issued invoices can be linked to an income;
+- `income_id REFERENCES incomes (id) ON DELETE SET NULL`: deleting the income keeps the invoice;
+- a unique index on `LOWER(invoice_number)`, so `INV-1` and `inv-1` are the same number;
+- lookup indexes on `(status, due_date)` for the overdue list, `issue_date DESC` and `income_id`.
+
+An open invoice is **overdue** when its due date is before today's date on the server (UTC). The flag is computed on every read, never stored.
+
+### 11.2 Backend
+
+`backend/src/api/invoices/` is split by responsibility:
+
+- `validation.rs` parses the raw request (`InvoiceInput`, `InvoiceFilters`) into validated types (`InvoiceDraft`, `ListQuery`), so the rest of the code cannot receive unchecked data. Sort columns come from an allowlist.
+- `model.rs` holds the typed `Direction`, `InvoiceStatus` and `Settlement` (a payment date exists only for a paid invoice), the allowed status transitions (`open` → `paid` / `cancelled`; never back to `open`, never `cancelled` → `paid`) and `is_overdue`.
+- `repository.rs` runs the parameterized SQL. A list takes two round trips: totals (`COUNT`, open and overdue sums over the whole filtered set) and one page. An update locks the row (`SELECT … FOR UPDATE`) in a transaction while it checks the status transition.
+- `error.rs` maps errors to the `{ "error": … }` format: validation `422`, unknown id `404`, duplicate number (`23505`) `409`, missing income (`23503`) and check violations (`23514`) `422`.
+- `mod.rs` holds the thin route handlers and the audit log: `invoice_created`, `invoice_updated`, `invoice_status_changed` (with `from` and `to`) and `invoice_deleted`.
+
+### 11.3 Frontend
+
+The **Invoices** page (`/invoices`, `frontend/src/invoices/`) shares the application shell (`AppShell.tsx`) with the income page:
+
+- summary cards for the open and the overdue amount of the filtered invoices;
+- a table with number, partner, direction, dates, a status badge (Open, Paid, Cancelled, or a red Overdue) and amount; sortable columns with `aria-sort`;
+- search, direction and status filters, an "Overdue only" switch, an issue date range, and pagination;
+- a form whose validation (`invoiceValidation.ts`) mirrors the backend rules. The payment date appears only for a paid invoice (today by default), and the linked income list only for an issued one. A `409` answer is shown under the invoice number field;
+- a one-click "Mark paid" action and deletion with confirmation.
+
+`http.ts` (request helper and `ApiError` with the HTTP status) and `format.ts` (money and date helpers) are shared by both pages.
+
+### 11.4 Verification
+
+| Layer | Where | What |
+|---|---|---|
+| Backend unit (UT-01..UT-09) | `backend/src/api/invoices/*.rs` | validation, transitions, overdue rule, error mapping |
+| Backend module (MT-01, MT-02) | `backend/tests/invoices_api.rs`, `invoices_audit.rs` | every endpoint in-process against a fresh PostgreSQL database per test |
+| Frontend unit and component (UT-10, UT-11, MT-03..MT-05) | `frontend/src/invoices/*.test.ts(x)` | form rules, API client, page flows against an in-memory fake backend |
+| Database BDD (DB-INV-01..06) | `db-integration/features/invoice_database.feature` | schema, constraints, unique number, `ON DELETE SET NULL` |
+| Browser E2E (E2E-INV-01..06) | `e2e/features/invoice.feature` | create, overdue flag and totals, mark paid, income link, delete, duplicate number; database and audit log checks |
+| Performance (PT-01..PT-06) | `performance/invoices/` | k6 load tests at 1k, 10k and 100k invoices, growth, and the query plan of the overdue list |
+
+The unit, module, database and E2E tests run in the CI workflow. The invoice tests add only a few seconds to it. The performance tests take minutes, so they run on demand (`.github/workflows/performance.yml`).

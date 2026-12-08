@@ -6,6 +6,7 @@
   "scripts": {
     "test": "cucumber-js",
     "test:income": "cucumber-js features/income.feature",
+    "test:invoice": "cucumber-js features/invoice.feature",
     "test:dry-run": "cucumber-js --dry-run"
   },
   "devDependencies": {

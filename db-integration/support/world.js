@@ -15,12 +15,20 @@ class DatabaseWorld {
   constructor() {
     this.databaseUrl = process.env.DB_TEST_DATABASE_URL || defaultDatabaseUrl;
     this.sourcePrefix = `dbbdd-${randomUUID()}`;
+    // Invoice numbers are at most 50 characters, so they get a shorter unique prefix.
+    this.invoicePrefix = `invbdd-${randomUUID().slice(0, 8)}`;
     this.incomeIds = new Map();
     this.incomeData = new Map();
+    this.invoiceIds = new Map();
+    this.linkedIncomeIds = new Map();
   }
 
   sourceFor(alias) {
     return `${this.sourcePrefix}-${alias}`;
+  }
+
+  invoiceNumberFor(alias) {
+    return `${this.invoicePrefix}-${alias}`;
   }
 }
 
@@ -31,10 +39,12 @@ Before(async function () {
   try {
     await this.database.connect();
     await this.database.query('SELECT 1 FROM public.incomes LIMIT 0');
+    await this.database.query('SELECT 1 FROM public.invoices LIMIT 0');
   } catch (error) {
     await this.database.end().catch(() => {});
+    this.database = undefined;
     throw new Error(
-      `Unable to access the migrated PostgreSQL incomes table. Check DB_TEST_DATABASE_URL and start the backend to apply migrations: ${error.message}`,
+      `Unable to access the migrated PostgreSQL tables. Check DB_TEST_DATABASE_URL and start the backend to apply migrations: ${error.message}`,
       { cause: error },
     );
   }
@@ -45,6 +55,9 @@ After(async function () {
 
   let cleanupError;
   try {
+    await this.database.query('DELETE FROM public.invoices WHERE LOWER(invoice_number) LIKE $1', [
+      `${this.invoicePrefix}-%`,
+    ]);
     await this.database.query('DELETE FROM public.incomes WHERE source LIKE $1', [
       `${this.sourcePrefix}-%`,
     ]);

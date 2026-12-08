@@ -205,19 +205,20 @@ CREATE INDEX IF NOT EXISTS invoices_income_id_idx ON invoices (income_id);
 
 ### 3.5 Frontend (React / Vite)
 
-- Új API-kliens: `src/invoiceApi.ts` (`listInvoices`, `getInvoice`, `createInvoice`, `updateInvoice`, `deleteInvoice`) az `incomeApi.ts` mintájára.
-- Navigáció: „Bevételek” és „Számlák” fül a fejlécben. Ha a kiadás-modul addigra bekerül, a fülek közé illeszkedik.
+- Új API-kliens: `src/invoices/invoiceApi.ts` (`listInvoices`, `createInvoice`, `updateInvoice`, `deleteInvoice`) az `incomeApi.ts` mintájára. A közös kérés-segéd (`http.ts`, `ApiError` a HTTP-státusszal) és a formázók (`format.ts`) mindkét oldalé.
+- Navigáció: az oldalsávban „Income” és „Invoices” menüpont (`/` és `/invoices`), közös keretben (`AppShell.tsx`). Ha a kiadás-modul addigra bekerül, a menüpontok közé illeszkedik.
+- A felület nyelve a meglévő oldalhoz igazodva angol (*Open* / *Paid* / *Cancelled* / *Overdue*); a fordítást a többnyelvűség feature végzi.
 - **Számlák oldal**:
   - két összesítő kártya: *Nyitott összeg* és *Lejárt összeg* (`open_amount_cents`, `overdue_amount_cents`);
-  - táblázat: számlaszám, partner, irány, összeg, kiállítás, határidő, státusz-jelvény (*Nyitott* / *Fizetve* / *Sztornó* / piros *Lejárt*);
+  - táblázat: számlaszám, partner, irány, összeg, kiállítás, határidő, státusz-jelvény (*Open* / *Paid* / *Cancelled* / piros *Overdue*);
   - szűrők: keresés, irány, státusz, „csak lejártak” jelölőnégyzet, dátumtartomány; rendezhető oszlopok, lapozás;
   - űrlap létrehozáshoz és szerkesztéshez. A *Fizetés dátuma* mező csak `paid` státusznál jelenik meg és ott kötelező. A *Kapcsolt bevétel* legördülő lista csak `issued` iránynál látszik;
-  - gyorsművelet: **„Fizetve”** gomb nyitott számlán (`status = paid`, `paid_on = ma`, módosítható);
+  - gyorsművelet: **„Mark paid”** gomb nyitott számlán (`status = paid`, `paid_on = ma`, módosítható);
   - törlés megerősítéssel.
 - Kliensoldali validáció a backend szabályaival egyezően (kötelező mezők, összeg formátuma, `due_date >= issue_date`, `paid_on`).
-- A `409` hibánál az űrlap a számlaszám mező alatt jelez („Ez a számlaszám már létezik”).
+- A `409` hibánál az űrlap a számlaszám mező alatt jelez („This invoice number already exists.”).
 - Megjelenítés: USD, `amount_cents / 100`, a meglévő formázó függvény újrahasznosításával.
-- Állapotok: betöltés, üres lista („Még nincs számla”), hiba.
+- Állapotok: betöltés, üres lista („No invoices yet”), hiba.
 
 ## 4. Teljesítmény indikátorok
 
@@ -274,82 +275,33 @@ Cél: egy teljes modul a környezetétől elválasztva, a határait mockolva.
 
 Cél: több valódi réteg együtt. A projekt meglévő Cucumber infrastruktúrájára épül (`db-integration`, `e2e`). A tesztek egyedi előtagú rekordokat hoznak létre (`invbdd-*`), és csak azokat takarítják el.
 
-**Adatbázis szint** (`db-integration/features/invoice_database.feature`):
+**Adatbázis szint** ([`db-integration/features/invoice_database.feature`](../db-integration/features/invoice_database.feature)), közvetlen SQL-lel:
 
-```gherkin
-Feature: Invoice database
-  As the finance management application
-  I want the invoices table to enforce invoice rules
-  So that invalid invoice data can never be stored
+| ID        | Forgatókönyv                                                                 |
+|-----------|-------------------------------------------------------------------------------|
+| DB-INV-01 | a migrált tábla oszlopai, típusai, nevesített CHECK-jei, FK-ja (`ON DELETE SET NULL`) és indexei |
+| DB-INV-02 | beszúrás → fizetettre állítás → törlés                                        |
+| DB-INV-03 | a számlaszám kis- és nagybetűtől függetlenül egyedi (`23505`)                 |
+| DB-INV-04 | Scenario Outline: kilenc szabálysértő sor, mindegyik a saját nevesített megszorításán bukik (`23514`) |
+| DB-INV-05 | a kapcsolt bevétel törlése után a számla megmarad kapcsolat nélkül            |
+| DB-INV-06 | nem létező bevételre mutató számla (`23503`)                                  |
 
-  Background:
-    Given the invoice database is available
+**Teljes stack** ([`e2e/features/invoice.feature`](../e2e/features/invoice.feature)), Playwright + PostgreSQL + backend log:
 
-  Scenario: The migrated invoices table has the expected structure
-    Then the "invoices" table has the expected columns and constraints
-    And the "invoices" table has a unique index on the lower-cased invoice number
+| ID         | Forgatókönyv                                                                |
+|------------|------------------------------------------------------------------------------|
+| E2E-INV-01 | számla létrehozása az űrlapon; megjelenik *Open* státusszal, az adatbázisban is ott van, a log tartalmazza az `invoice_created` eseményt |
+| E2E-INV-02 | a tegnap lejárt számla *Overdue*, az összesítő kártyák pontos összeget mutatnak, az „Overdue only” szűrő csak azt hagyja meg |
+| E2E-INV-03 | „Mark paid” → *Paid*, az adatbázisban a fizetés dátuma ma, a logban `invoice_status_changed` |
+| E2E-INV-04 | kiállított számla kapcsolása egy bevételhez az űrlapon                        |
+| E2E-INV-05 | törlés megerősítéssel; eltűnik az adatbázisból, a logban `invoice_deleted`   |
+| E2E-INV-06 | kisbetűs, már létező számlaszám → hiba a számlaszám mező alatt              |
 
-  Scenario: An invoice can be inserted, updated and deleted
-    When I insert an issued invoice "invbdd-001" for 150000 cents due on "2026-12-15"
-    And I mark the invoice "invbdd-001" as paid on "2026-12-10"
-    Then the stored invoice "invbdd-001" has status "paid" and paid on "2026-12-10"
-    When I delete the invoice "invbdd-001"
-    Then no invoice "invbdd-001" is stored
-
-  Scenario: Duplicate invoice numbers are rejected regardless of case
-    Given an invoice "invbdd-dup" is persisted
-    When I insert another invoice "INVBDD-DUP"
-    Then the database rejects it with a unique violation
-
-  Scenario Outline: Invalid invoice rows are rejected
-    When I insert an invoice with <field> set to <value>
-    Then the database rejects it with a check violation
-
-    Examples:
-      | field        | value                      |
-      | amount_cents | 0                          |
-      | due_date     | a date before issue_date   |
-      | status       | "paid" without paid_on     |
-      | income_id    | an income on a received invoice |
-
-  Scenario: Deleting a linked income keeps the invoice
-    Given an issued invoice "invbdd-link" linked to a persisted income
-    When I delete that income
-    Then the invoice "invbdd-link" still exists with no linked income
-```
-
-**Teljes stack** (`e2e/features/invoice.feature`, Playwright + PostgreSQL + backend log):
-
-```gherkin
-Feature: Invoice management
-  Scenario: Create an invoice and see it persisted
-    Given I open the invoices page
-    When I create an issued invoice "invbdd-e2e-1" for "$1,500.00" due in 14 days
-    Then the invoice appears in the list with status "Nyitott"
-    And the database contains the invoice "invbdd-e2e-1"
-    And the backend log contains an "invoice_created" event
-
-  Scenario: An open invoice past its due date is shown as overdue
-    Given an open invoice "invbdd-e2e-2" with a due date of yesterday is persisted
-    When I open the invoices page and filter for overdue invoices
-    Then the invoice "invbdd-e2e-2" is shown with the "Lejárt" badge
-    And the overdue total includes its amount
-
-  Scenario: Mark an invoice as paid
-    Given an open invoice "invbdd-e2e-3" is persisted
-    When I click "Fizetve" on the invoice "invbdd-e2e-3"
-    Then the database shows it as paid today
-    And the backend log contains an "invoice_status_changed" event
-
-  Scenario: Duplicate invoice number is reported in the form
-    Given an invoice "invbdd-e2e-4" is persisted
-    When I try to create another invoice "invbdd-e2e-4"
-    Then the form shows "Ez a számlaszám már létezik"
-```
+A rekordok egyedi előtagot kapnak (`invbdd-<véletlen>-*`, illetve `invbdd-e2e-<véletlen>-*`), és a takarítás csak ezeket törli.
 
 ### 5.4 Teljesítmény teszt
 
-Cél: a 4. fejezet célértékeinek ellenőrzése. Eszköz: **k6** a Compose stack ellen, külön teszt-adatbázissal. A seed SQL `generate_series`-szel tölt be 1k, 10k és 100k számlát vegyes státusszal és határidővel (kb. 20% lejárt).
+Cél: a 4. fejezet célértékeinek ellenőrzése. Eszköz: **k6** a Compose stack backendje ellen (`8080`, API szint). A [`performance/invoices/run.sh`](../performance/invoices/run.sh) sorban 1k, 10k és 100k `perf-*` számlát tölt be `generate_series`-szel (40% nyitott, ebből fele lejárt, azaz 20%; 50% fizetett; 10% sztornó), lefuttatja a forgatókönyveket a küszöbökkel, a végén pedig eltávolítja a tesztadatot. GitHubon a **Performance tests** workflow kézzel indítható, így a rendes CI-t nem lassítja.
 
 | ID    | Forgatókönyv                                                       | Elfogadási kritérium            |
 |-------|---------------------------------------------------------------------|---------------------------------|
@@ -360,41 +312,35 @@ Cél: a 4. fejezet célértékeinek ellenőrzése. Eszköz: **k6** a Compose sta
 | PT-05 | adatnövekedés: 1k → 10k → 100k ugyanazzal a lekérdezéssel           | közel lineáris növekedés        |
 | PT-06 | `EXPLAIN ANALYZE` a lejárt számlák lekérdezésére 100k rekordnál     | a `(status, due_date)` indexet használja, nincs teljes táblaolvasás |
 
-Minimális k6 váz:
+A k6 szkript: [`performance/invoices/invoices.k6.js`](../performance/invoices/invoices.k6.js); a PT-06 lekérdezései: [`performance/invoices/explain.sql`](../performance/invoices/explain.sql).
 
-```js
-import http from 'k6/http';
-import { check } from 'k6';
+**Első mérés** (lokális Compose stack, a backend debug buildje, 30 s-os forgatókönyvek):
 
-export const options = {
-  vus: 20,
-  duration: '30s',
-  thresholds: {
-    http_req_failed: ['rate==0'],
-    http_req_duration: ['p(95)<500'],
-  },
-};
+| ID    | Mért                                  | Cél          |
+|-------|----------------------------------------|--------------|
+| PT-01 | p95 = 2,9 ms, 0% hiba                  | p95 < 50 ms  |
+| PT-02 | p95 = 15,5 ms, 0% hiba (~1 800 kérés/s) | p95 < 150 ms |
+| PT-03 | p95 = 15,6 ms, 0% hiba (~1 500 kérés/s) | p95 < 500 ms |
+| PT-04 | p95 = 4,5 ms, 0% hiba (~2 400 írás/s)   | p95 < 50 ms  |
+| PT-05 | medián: 1,7 → 2,7 → 16,4 ms (1k → 10k → 100k) | legfeljebb ~10× / 10× adat |
+| PT-06 | mindkét lekérdezés az `invoices_status_due_date_idx` indexet használja | nincs teljes táblaolvasás |
 
-export default function () {
-  const res = http.get('http://localhost:8081/api/invoices?overdue=true&per_page=20');
-  check(res, { 'status is 200': (r) => r.status === 200 });
-}
-```
+Megfigyelés: a fejlesztői nginx proxy (`8081`) upstream keepalive nélkül minden kéréshez új kapcsolatot nyit a backend felé, ezért több ezer kérés/s fölött elfogynak a portjai (`502`). Ezért mér a teszt közvetlenül a backenden.
 
 ## 6. Követhetőség
 
 A `traceability_matrix.csv` a megvalósítással együtt frissül: az UR-05 és az FR-05 „Not covered” → „Covered”, az UR-02 számlahivatkozásra vonatkozó megjegyzése is.
 
-| Követelmény                    | Lefedés                                                           |
-|--------------------------------|--------------------------------------------------------------------|
-| UR-05 Számlák nyilvántartása   | UT-01..UT-04, MT-01, MT-04, DB „insert/update/delete”, E2E „Create” |
-| FR-05 Kapcsolás tranzakcióhoz  | UT-05, DB „linked income”, MT-01                                   |
-| UR-02 / FR-02 Számlahivatkozás | DB „linked income”, E2E „Create”                                   |
-| UR-06 Módosítás, törlés        | MT-04, DB „insert/update/delete”, E2E „Mark as paid”               |
-| UR-10 / FR-07 Validáció        | UT-02..UT-06, UT-10, MT-02, MT-05, DB „Invalid rows”, E2E „Duplicate” |
-| FR-08 / NFR-04 Perzisztencia   | DB-forgatókönyvek, E2E „Create”                                    |
-| TAR-05 Naplózás                | E2E log-ellenőrzések (`invoice_created`, `invoice_status_changed`) |
-| NFR-01 / NFR-07 Teljesítmény   | PT-01..PT-06                                                       |
+| Követelmény                    | Lefedés                                                                |
+|--------------------------------|-------------------------------------------------------------------------|
+| UR-05 Számlák nyilvántartása   | UT-01, UT-07, UT-11, MT-01, MT-04, E2E-INV-01, E2E-INV-02               |
+| FR-05 Kapcsolás tranzakcióhoz  | UT-05, MT-01, DB-INV-05, DB-INV-06, E2E-INV-04                          |
+| UR-02 / FR-02 Számlahivatkozás | DB-INV-05, E2E-INV-04                                                   |
+| UR-06 Módosítás, törlés        | MT-01, MT-04, E2E-INV-03, E2E-INV-05                                    |
+| UR-10 / FR-07 Validáció        | UT-02..UT-06, UT-08, UT-10, MT-02, MT-05, DB-INV-04, E2E-INV-06         |
+| FR-08 / NFR-04 Perzisztencia   | DB-INV-01..DB-INV-06, E2E-INV-01                                        |
+| TAR-05 Naplózás                | MT-01 (audit teszt), E2E-INV-01, E2E-INV-03, E2E-INV-05                 |
+| NFR-01 / NFR-07 Teljesítmény   | PT-01..PT-06                                                            |
 
 ## 7. Elfogadási kritériumok
 

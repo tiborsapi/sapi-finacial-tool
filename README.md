@@ -37,6 +37,8 @@ The local database is available on port `5433` with database `finance_db`, user 
 
 The API is available under `/api/incomes`: `GET` lists records (with `q`, `category`, `from`, `to`, `page`, `per_page`, `sort_by`, and `sort_order` query parameters); `POST` creates; `GET /api/incomes/:id` reads one; `PUT` updates; and `DELETE` removes a record. Use `amount_cents` in request bodies to avoid floating-point rounding.
 
+The **Invoices** page (<http://localhost:8081/invoices>) records issued and received invoices with their partner, amount, issue and due dates, and payment status. It flags open invoices that are past due, shows the open and overdue totals, and links an issued invoice to the income that settled it. The API is `/api/invoices` with the same verbs as `/api/incomes`; the list accepts `q`, `direction`, `status`, `overdue`, `from`, `to`, `page`, `per_page`, `sort_by`, and `sort_order`, and returns `open_amount_cents` and `overdue_amount_cents` for the filtered set. A duplicate invoice number (regardless of case) returns `409`. The design is in [detailed_design.md](./detailed_design.md) (section 11).
+
 Stop the containers with `./scripts/dev.ps1 down` on PowerShell or `./scripts/dev.sh down` on macOS/Linux. To follow logs, use the `logs` action. The PostgreSQL data volume is retained when containers stop; remove it only when you want to reset local development data:
 
 ```sh
@@ -90,11 +92,13 @@ npm ci
 npm test
 ```
 
-The backend tests cover income input normalization and validation, listing filter and pagination constraints, sort-field allowlisting, and API error status mapping. The invoice tests cover input validation, status transitions, overdue detection, and error mapping at unit level, and CRUD, duplicate numbers, income links, filtering, pagination, totals, and audit events at API level. The frontend tests exercise create/edit/delete UI flows, amount validation, and search, category/date filtering, sorting, and pagination using a mocked API. Use the E2E suite below to test the integrated application against PostgreSQL and a real browser.
+`npm run test:coverage` also measures coverage (report in `frontend/coverage`) and fails when the invoices module drops below its thresholds.
+
+The backend tests cover income input normalization and validation, listing filter and pagination constraints, sort-field allowlisting, and API error status mapping. The invoice tests cover input validation, status transitions, overdue detection, and error mapping at unit level, and CRUD, duplicate numbers, income links, filtering, pagination, totals, and audit events at API level. The frontend tests exercise create/edit/delete UI flows, amount validation, and search, category/date filtering, sorting, and pagination using a mocked API. The invoice page tests run against an in-memory fake backend and cover the form rules, the mark-paid action, overdue badges and totals, filters, sorting, pagination, and error handling. Use the E2E suite below to test the integrated application against PostgreSQL and a real browser.
 
 ## PostgreSQL database integration tests
 
-The `db-integration` suite uses Cucumber/Gherkin and connects directly to PostgreSQL. It verifies the migrated income table, its constraints and indexes, persisted insert/update/delete behavior, and rejection of non-positive amounts. Tests insert records with unique `dbbdd-*` source prefixes and remove only those records during cleanup.
+The `db-integration` suite uses Cucumber/Gherkin and connects directly to PostgreSQL. It verifies the migrated income and invoice tables, their constraints and indexes, persisted insert/update/delete behavior, and rejection of invalid rows: non-positive amounts, and for invoices a due date before the issue date, a payment date that does not match the status, duplicate numbers in any letter case, and income links on received invoices. Tests insert records with unique `dbbdd-*` source and `invbdd-*` invoice number prefixes and remove only those records during cleanup.
 
 Start the backend and its database from the repository root in one terminal. Backend startup applies the database migration:
 
@@ -148,10 +152,11 @@ This is the default and recommended mode for normal local runs and CI.
    npm test
    ```
 
-4. Or run just the income feature:
+4. Or run just the income or the invoice feature:
 
    ```sh
    npm run test:income
+   npm run test:invoice
    ```
 
 ### Run with a visible browser (headed mode)
@@ -192,6 +197,17 @@ Use headed mode when you want to watch the browser interactions while the tests 
 ### Environment notes
 
 The defaults expect the app at `http://localhost:8081` and the development database at `postgresql://finance:finance_dev_password@localhost:5433/finance_db`.
-Override these with `E2E_BASE_URL` and `E2E_DATABASE_URL` when using a dedicated test stack/database. Scenarios create uniquely prefixed `bdd-*` records and remove only those records during cleanup. Run against a disposable or dedicated test database, not production. Backend log assertions read `docker compose logs backend`, so run the test command from this repository's `e2e` directory while the Compose stack is available.
+Override these with `E2E_BASE_URL` and `E2E_DATABASE_URL` when using a dedicated test stack/database. Scenarios create uniquely prefixed `bdd-*` incomes and `invbdd-e2e-*` invoices and remove only those records during cleanup. Run against a disposable or dedicated test database, not production. Backend log assertions read `docker compose logs backend`, so run the test command from this repository's `e2e` directory while the Compose stack is available.
 
-The Gherkin scenarios are in [e2e/features/income.feature](./e2e/features/income.feature); their Playwright, PostgreSQL, and Docker log steps are in [e2e/features/step_definitions/income.steps.js](./e2e/features/step_definitions/income.steps.js).
+The Gherkin scenarios are in [e2e/features/income.feature](./e2e/features/income.feature) and [e2e/features/invoice.feature](./e2e/features/invoice.feature); their Playwright, PostgreSQL, and Docker log steps are in [e2e/features/step_definitions](./e2e/features/step_definitions).
+
+## Performance tests
+
+The invoice API load tests use [k6](https://grafana.com/docs/k6/latest/set-up/install-k6/) against the running Compose stack. The script seeds 1,000, 10,000 and 100,000 `perf-*` invoices in turn, runs the scenarios PT-01 to PT-06 from [plan/feature_invoices.md](./plan/feature_invoices.md) with their thresholds, and removes the test invoices at the end. It needs Bash (Git Bash on Windows), Docker and Node.js:
+
+```sh
+docker compose up --build --detach
+performance/invoices/run.sh
+```
+
+The tests call the backend directly on port `8080`, because the targets are set for the API. Set `DURATION` (default `30s`) for shorter runs, and see the top of the script for the other settings. The results are in `performance/invoices/results`. On GitHub, run the **Performance tests** workflow manually; it does not run on every push, so it never slows down CI.

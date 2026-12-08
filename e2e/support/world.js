@@ -27,19 +27,36 @@ async function dockerAvailable() {
 
 setDefaultTimeout(30_000);
 
-class IncomeWorld {
+class FinanceWorld {
   constructor() {
     this.baseUrl = process.env.E2E_BASE_URL || 'http://localhost:8081';
     this.databaseUrl =
       process.env.E2E_DATABASE_URL ||
       'postgres://finance:finance_dev_password@localhost:5433/finance_db';
     this.sourcePrefix = `bdd-${randomUUID()}`;
+    // Invoice numbers are at most 50 characters, so they get a shorter unique prefix.
+    this.invoicePrefix = `invbdd-e2e-${randomUUID().slice(0, 8)}`;
     this.incomeIds = new Map();
     this.incomeAmounts = new Map();
+    this.invoiceIds = new Map();
   }
 
   sourceFor(alias) {
     return `${this.sourcePrefix}-${alias}`;
+  }
+
+  invoiceNumberFor(alias) {
+    return `${this.invoicePrefix}-${alias}`;
+  }
+
+  async findInvoice(alias) {
+    const result = await this.database.query(
+      `SELECT id, invoice_number, direction, partner_name, amount_cents, status,
+              paid_on::text AS paid_on, income_id
+       FROM invoices WHERE invoice_number = $1`,
+      [this.invoiceNumberFor(alias)],
+    );
+    return result.rows[0];
   }
 
   async findIncome(alias) {
@@ -61,7 +78,7 @@ class IncomeWorld {
   }
 }
 
-setWorldConstructor(IncomeWorld);
+setWorldConstructor(FinanceWorld);
 
 Before(async function () {
   this.dockerAvailable = await dockerAvailable();
@@ -69,6 +86,7 @@ Before(async function () {
   const database = new Client({ connectionString: this.databaseUrl });
   await database.connect();
   await database.query('SELECT 1 FROM incomes LIMIT 0');
+  await database.query('SELECT 1 FROM invoices LIMIT 0');
   this.database = database;
   this.context = await browser.newContext();
   this.page = await this.context.newPage();
@@ -78,6 +96,9 @@ After(async function () {
   let cleanupError;
   if (this.database) {
     try {
+      await this.database.query('DELETE FROM invoices WHERE invoice_number LIKE $1', [
+        `${this.invoicePrefix}-%`,
+      ]);
       await this.database.query('DELETE FROM incomes WHERE source LIKE $1', [
         `${this.sourcePrefix}-%`,
       ]);
