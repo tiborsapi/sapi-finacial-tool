@@ -220,6 +220,17 @@ CREATE INDEX IF NOT EXISTS invoices_income_id_idx ON invoices (income_id);
 - Megjelenítés: USD, `amount_cents / 100`, a meglévő formázó függvény újrahasznosításával.
 - Állapotok: betöltés, üres lista („No invoices yet”), hiba.
 
+### 3.6 Kérés-követés (tracing)
+
+A TAR-05 az API válaszidejének monitorozását kéri. Minden backend-kérés egy **OpenTelemetry trace**, ami utólag visszanézhető: milyen lépéseken ment át a kérés, milyen sorrendben, és melyik lépés mennyi ideig tartott.
+
+- `backend/src/telemetry.rs`: ha az `OTEL_EXPORTER_OTLP_ENDPOINT` be van állítva, a span-ek kötegelve, OTLP/HTTP-n mennek ki. Nélküle nincs export; a CI unit és modul tesztjei így futnak.
+- Kérésenként egy szerver span, az illesztett útvonalról elnevezve (`POST /api/invoices`, `PUT /api/invoices/:id`), metódussal, útvonallal, path-szal és válaszkóddal. Az `5xx` hibásnak jelöli a span-t. A query string nem kerül bele, mert a keresett szöveget tartalmazhatja.
+- A W3C `traceparent` fejlécet figyelembe veszi, így egy követett hívó trace-e a backendben folytatódik.
+- A válasz `x-trace-id` fejlécben adja vissza a trace azonosítóját. Ugyanez a kérés minden log sorában `trace_id=…`, az audit eseményekben is: a log sorból a trace-hez lehet jutni, és vissza.
+- A számla-handlerek `invoices.*` span-ben futnak, gyerek span-nel a validációra és **minden SQL utasításra** (`SELECT invoices (totals)`, `INSERT invoices`, `BEGIN`, `SELECT invoices (for update)`, `UPDATE invoices`, `COMMIT`, …), az OpenTelemetry adatbázis-attribútumaival. A paraméterek nem kerülnek bele, így összeg és partnernév sem.
+- A Compose stackben **Jaeger** fut (UI: <http://localhost:16686>), az export másodpercenként történik. A Jaeger memóriában tárol, újraindításkor a trace-ek elvesznek.
+
 ## 4. Teljesítmény indikátorok
 
 Alapja: **NFR-01** (normál használat mellett gyors válasz, összesítés < 1 s) és **NFR-07** (skálázható lapozás).
@@ -258,6 +269,7 @@ Cél: egy függvény vagy komponens izoláltan, adatbázis és hálózat nélkü
 | UT-09 | backend  | hibaleképezés: `23505` → `409`, `23503` → `422`, nem létező → `404`, egyéb DB-hiba → `500` |
 | UT-10 | frontend | űrlap-validáció: hiányzó mezők, hibás összegformátum, `paid_on` csak `paid` esetén   |
 | UT-11 | frontend | státusz-jelvény: *Lejárt* csak `is_overdue = true` esetén; összeg USD-formázása        |
+| UT-12 | backend  | tracing: `traceparent` beolvasása (érvényes, hiányzó, hibás), a kérés-span neve útvonalon kívül, csak az `5xx` hibás |
 
 ### 5.2 Modul teszt
 
@@ -270,6 +282,7 @@ Cél: egy teljes modul a környezetétől elválasztva, a határait mockolva.
 | MT-03 | frontend `invoiceApi`         | query string építése (`q`, `direction`, `status`, `overdue`, dátumok, rendezés), hibák továbbítása |
 | MT-04 | frontend Számlák oldal        | mockolt API-val: lista betöltése → létrehozás → szerkesztés → „Fizetve” → törlés, és az összesítő kártyák frissülése |
 | MT-05 | frontend Számlák oldal        | szűrőváltás új kérést indít; `409` válasznál a hiba a számlaszám mező alatt jelenik meg |
+| MT-06 | backend tracing               | memóriabeli exporterrel: kérésenként egy trace; a span-ek egymásba ágyazása (létrehozás, módosítás tranzakciója, lista két lekérdezése, elutasított kérés); `x-trace-id` fejléc; a hívó trace-ének folytatása; nincs számlaadat a span-ekben |
 
 ### 5.3 Integrációs teszt
 
@@ -296,6 +309,7 @@ Cél: több valódi réteg együtt. A projekt meglévő Cucumber infrastruktúr�
 | E2E-INV-04 | kiállított számla kapcsolása egy bevételhez az űrlapon                        |
 | E2E-INV-05 | törlés megerősítéssel; eltűnik az adatbázisból, a logban `invoice_deleted`   |
 | E2E-INV-06 | kisbetűs, már létező számlaszám → hiba a számlaszám mező alatt              |
+| E2E-INV-07 | a felületen mentett számla trace-e a Jaegerben: a lépések és szüleik, minden lépés a kérés időtartamán belül, a log sor ugyanazzal a `trace_id`-val |
 
 A rekordok egyedi előtagot kapnak (`invbdd-<véletlen>-*`, illetve `invbdd-e2e-<véletlen>-*`), és a takarítás csak ezeket törli.
 
@@ -325,6 +339,8 @@ A k6 szkript: [`performance/invoices/invoices.k6.js`](../performance/invoices/in
 | PT-05 | medián: 1,7 → 2,7 → 16,4 ms (1k → 10k → 100k) | legfeljebb ~10× / 10× adat |
 | PT-06 | mindkét lekérdezés az `invoices_status_due_date_idx` indexet használja | nincs teljes táblaolvasás |
 
+A tracing bekapcsolva is ugyanezeket az értékeket adja (PT-01 p95 = 2,2 ms; PT-02 14,3 ms; PT-03 15,8 ms; PT-04 4,5 ms; 0% hiba), a többletterhelése nem mérhető.
+
 Megfigyelés: a fejlesztői nginx proxy (`8081`) upstream keepalive nélkül minden kéréshez új kapcsolatot nyit a backend felé, ezért több ezer kérés/s fölött elfogynak a portjai (`502`). Ezért mér a teszt közvetlenül a backenden.
 
 ## 6. Követhetőség
@@ -340,6 +356,7 @@ A `traceability_matrix.csv` a megvalósítással együtt frissül: az UR-05 és 
 | UR-10 / FR-07 Validáció        | UT-02..UT-06, UT-08, UT-10, MT-02, MT-05, DB-INV-04, E2E-INV-06         |
 | FR-08 / NFR-04 Perzisztencia   | DB-INV-01..DB-INV-06, E2E-INV-01                                        |
 | TAR-05 Naplózás                | MT-01 (audit teszt), E2E-INV-01, E2E-INV-03, E2E-INV-05                 |
+| TAR-05 Válaszidő-monitorozás (tracing) | UT-12, MT-06, E2E-INV-07                                        |
 | NFR-01 / NFR-07 Teljesítmény   | PT-01..PT-06                                                            |
 
 ## 7. Elfogadási kritériumok

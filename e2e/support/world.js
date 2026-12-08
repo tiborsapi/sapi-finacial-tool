@@ -30,6 +30,7 @@ setDefaultTimeout(30_000);
 class FinanceWorld {
   constructor() {
     this.baseUrl = process.env.E2E_BASE_URL || 'http://localhost:8081';
+    this.jaegerUrl = process.env.E2E_JAEGER_URL || 'http://localhost:16686';
     this.databaseUrl =
       process.env.E2E_DATABASE_URL ||
       'postgres://finance:finance_dev_password@localhost:5433/finance_db';
@@ -39,6 +40,7 @@ class FinanceWorld {
     this.incomeIds = new Map();
     this.incomeAmounts = new Map();
     this.invoiceIds = new Map();
+    this.saveTraceIds = new Map();
   }
 
   sourceFor(alias) {
@@ -65,6 +67,15 @@ class FinanceWorld {
       [this.sourceFor(alias)],
     );
     return result.rows[0];
+  }
+
+  /** The trace from Jaeger's query API, or undefined while it is not stored yet. */
+  async findTrace(traceId) {
+    const response = await fetch(`${this.jaegerUrl}/api/traces/${traceId}`);
+    if (response.status === 404) return undefined;
+    expect(response.status, `Jaeger answered ${response.status} for trace ${traceId}`).toBe(200);
+    const { data } = await response.json();
+    return data[0];
   }
 
   async backendLogs() {

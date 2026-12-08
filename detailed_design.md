@@ -311,10 +311,25 @@ The **Invoices** page (`/invoices`, `frontend/src/invoices/`) shares the applica
 | Layer | Where | What |
 |---|---|---|
 | Backend unit (UT-01..UT-09) | `backend/src/api/invoices/*.rs` | validation, transitions, overdue rule, error mapping |
+| Backend unit (UT-12) | `backend/src/telemetry.rs` | `traceparent` parsing, request span names, server errors marked as failed |
 | Backend module (MT-01, MT-02) | `backend/tests/invoices_api.rs`, `invoices_audit.rs` | every endpoint in-process against a fresh PostgreSQL database per test |
+| Backend module (MT-06) | `backend/tests/invoices_tracing.rs` | the spans of each request, their nesting, the trace id header, joining a caller's trace, no invoice data in spans |
 | Frontend unit and component (UT-10, UT-11, MT-03..MT-05) | `frontend/src/invoices/*.test.ts(x)` | form rules, API client, page flows against an in-memory fake backend |
 | Database BDD (DB-INV-01..06) | `db-integration/features/invoice_database.feature` | schema, constraints, unique number, `ON DELETE SET NULL` |
-| Browser E2E (E2E-INV-01..06) | `e2e/features/invoice.feature` | create, overdue flag and totals, mark paid, income link, delete, duplicate number; database and audit log checks |
+| Browser E2E (E2E-INV-01..07) | `e2e/features/invoice.feature` | create, overdue flag and totals, mark paid, income link, delete, duplicate number; database and audit log checks; the trace of a save in Jaeger |
 | Performance (PT-01..PT-06) | `performance/invoices/` | k6 load tests at 1k, 10k and 100k invoices, growth, and the query plan of the overdue list |
 
 The unit, module, database and E2E tests run in the CI workflow. The invoice tests add only a few seconds to it. The performance tests take minutes, so they run on demand (`.github/workflows/performance.yml`).
+
+### 11.5 Request tracing
+
+TAR-05 asks for monitoring of API response times. Every backend request is recorded as one OpenTelemetry trace, so it can be looked up afterwards: which steps it went through, in which order, and how long each took.
+
+- `backend/src/telemetry.rs` installs the subscriber. When `OTEL_EXPORTER_OTLP_ENDPOINT` is set, spans are batched and exported over OTLP/HTTP; without it nothing is exported (the CI unit and module tests run this way).
+- The HTTP layer opens a server span per request, named after the matched route (`POST /api/invoices`, `PUT /api/invoices/:id`), with the method, route, path and response status. A `5xx` marks the span as failed. The query string is not recorded, because it can hold the search text.
+- A W3C `traceparent` request header is honored, so a traced caller's trace continues in the backend.
+- The response carries the trace id in `x-trace-id`. The same id is recorded on the request span, so every log line of the request, including the audit events, shows `trace_id=…`: a log line leads to its trace and back.
+- The invoice handlers run in `invoices.*` spans, with child spans for validation and for each SQL statement (`SELECT invoices (totals)`, `INSERT invoices`, `BEGIN`, `SELECT invoices (for update)`, `UPDATE invoices`, `COMMIT`, …) carrying the OpenTelemetry database attributes. Statement parameters are not recorded, so amounts and partner names stay out of the traces.
+- The Compose stack runs Jaeger (`jaegertracing/jaeger`, UI at <http://localhost:16686>) and exports every second. Jaeger keeps the traces in memory, so they are lost when its container restarts.
+
+With tracing on, the performance targets of PT-01..PT-04 hold with the same results as without it.

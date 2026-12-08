@@ -2,7 +2,7 @@
 
 ## Development with Docker
 
-The development stack runs the Rust/Axum backend, the Vite frontend, and a PostgreSQL database in Docker. Docker Compose and Docker Engine are required.
+The development stack runs the Rust/Axum backend, the Vite frontend, a PostgreSQL database and Jaeger (request traces) in Docker. Docker Compose and Docker Engine are required.
 
 Start both applications (and the database) from the repository root:
 
@@ -38,6 +38,8 @@ The local database is available on port `5433` with database `finance_db`, user 
 The API is available under `/api/incomes`: `GET` lists records (with `q`, `category`, `from`, `to`, `page`, `per_page`, `sort_by`, and `sort_order` query parameters); `POST` creates; `GET /api/incomes/:id` reads one; `PUT` updates; and `DELETE` removes a record. Use `amount_cents` in request bodies to avoid floating-point rounding.
 
 The **Invoices** page (<http://localhost:8081/invoices>) records issued and received invoices with their partner, amount, issue and due dates, and payment status. It flags open invoices that are past due, shows the open and overdue totals, and links an issued invoice to the income that settled it. The API is `/api/invoices` with the same verbs as `/api/incomes`; the list accepts `q`, `direction`, `status`, `overdue`, `from`, `to`, `page`, `per_page`, `sort_by`, and `sort_order`, and returns `open_amount_cents` and `overdue_amount_cents` for the filtered set. A duplicate invoice number (regardless of case) returns `409`. The design is in [detailed_design.md](./detailed_design.md) (section 11).
+
+Every backend request is traced. Open Jaeger at <http://localhost:16686>, choose the service `finance-management-backend`, and open a trace to see the whole flow of a request: the request span, the invoice handler, validation and each SQL statement, each with its duration. Every API response carries its trace id in the `x-trace-id` header, and every backend log line of a request shows the same `trace_id=…`, so you can look up the trace of a log line by its id. Tracing is on when `OTEL_EXPORTER_OTLP_ENDPOINT` is set, as in `compose.yaml`; see [detailed_design.md](./detailed_design.md) (section 11.5).
 
 Stop the containers with `./scripts/dev.ps1 down` on PowerShell or `./scripts/dev.sh down` on macOS/Linux. To follow logs, use the `logs` action. The PostgreSQL data volume is retained when containers stop; remove it only when you want to reset local development data:
 

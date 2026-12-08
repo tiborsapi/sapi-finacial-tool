@@ -46,3 +46,14 @@ Feature: Invoice management
     Given an open invoice "taken" of 10000 cents that is due next week is stored
     When I try to add another invoice with the number of "taken" in lower case
     Then the invoice number field shows "This invoice number already exists."
+
+  Scenario: Saving an invoice can be followed as one trace with timings
+    When I add an issued invoice "traced" of "99.00" for partner "Trace Ltd."
+    Then the save of the invoice "traced" is recorded as one trace with these steps:
+      | step                    | inside                  |
+      | POST /api/invoices      |                         |
+      | invoices.create         | POST /api/invoices      |
+      | invoices.validate_input | invoices.create         |
+      | INSERT invoices         | invoices.create         |
+    And every step of that trace has a duration within the request's
+    And the backend logs "invoice_created" with the id of that trace

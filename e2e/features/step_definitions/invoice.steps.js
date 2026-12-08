@@ -47,7 +47,11 @@ async function fillNewInvoice(world, alias, amount, partner) {
 }
 
 async function saveNewInvoice(world, dialog, alias) {
+  const saved = world.page.waitForResponse(
+    (response) => response.request().method() === 'POST' && response.url().endsWith('/api/invoices'),
+  );
   await dialog.getByRole('button', { name: 'Add invoice' }).click();
+  world.saveTraceIds.set(alias, (await saved).headers()['x-trace-id']);
   await expect(dialog).toBeHidden();
   await showOwnInvoices(world);
   await expect(invoiceRow(world, alias)).toBeVisible();
@@ -209,3 +213,66 @@ Then(
       .toBe(true);
   },
 );
+
+/** The span of `trace` named `name`. */
+function spanNamed(trace, name) {
+  const span = trace.spans.find((candidate) => candidate.operationName === name);
+  expect(span, `Span ${name} in ${trace.spans.map((each) => each.operationName)}`).toBeDefined();
+  return span;
+}
+
+function parentOf(trace, span) {
+  const parent = span.references.find((reference) => reference.refType === 'CHILD_OF');
+  return trace.spans.find((candidate) => candidate.spanID === parent?.spanID);
+}
+
+Then(
+  'the save of the invoice {string} is recorded as one trace with these steps:',
+  async function (alias, steps) {
+    const traceId = this.saveTraceIds.get(alias);
+    expect(traceId, 'The save response should carry an x-trace-id header').toMatch(/^[0-9a-f]{32}$/);
+    const expected = steps.hashes();
+
+    // The backend exports spans in batches, so the trace shows up after a moment.
+    await expect
+      .poll(async () => (await this.findTrace(traceId))?.spans.length ?? 0, {
+        message: `Expected trace ${traceId} in Jaeger`,
+        timeout: 15_000,
+      })
+      .toBeGreaterThanOrEqual(expected.length);
+
+    const trace = await this.findTrace(traceId);
+    for (const { step, inside } of expected) {
+      const parent = parentOf(trace, spanNamed(trace, step));
+      expect(parent?.operationName ?? '', `The step that ${step} runs inside`).toBe(inside);
+    }
+    this.trace = trace;
+    this.traceRoot = spanNamed(trace, expected[0].step);
+  },
+);
+
+Then("every step of that trace has a duration within the request's", function () {
+  const root = this.traceRoot;
+  expect(root.duration, 'Duration of the request').toBeGreaterThan(0);
+  // Jaeger rounds times down to microseconds, so an end can move by one.
+  const requestEnd = root.startTime + root.duration + 1;
+  for (const span of this.trace.spans) {
+    expect(span.startTime, `Start of ${span.operationName}`).toBeGreaterThanOrEqual(root.startTime);
+    expect(span.startTime + span.duration, `End of ${span.operationName}`).toBeLessThanOrEqual(requestEnd);
+  }
+});
+
+Then('the backend logs {string} with the id of that trace', async function (eventName) {
+  if (!this.dockerAvailable) return;
+
+  const traceId = this.trace.traceID;
+  await expect
+    .poll(
+      async () =>
+        (await this.backendLogs())
+          .split('\n')
+          .some((line) => line.includes(eventName) && line.includes(`trace_id=${traceId}`)),
+      { message: `Expected a backend log line with ${eventName} and trace_id=${traceId}`, timeout: 10_000 },
+    )
+    .toBe(true);
+});

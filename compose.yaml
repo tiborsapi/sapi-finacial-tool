@@ -24,6 +24,11 @@ services:
       DATABASE_URL: postgres://finance:finance_dev_password@db:5432/finance_db
       PORT: "8080"
       RUST_LOG: info
+      # Request traces go to Jaeger; leave this out to turn tracing off.
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      # Export finished spans every second (default: 5 s), so a trace shows up
+      # in Jaeger right after the request.
+      OTEL_BSP_SCHEDULE_DELAY: "1000"
     ports:
       - "127.0.0.1:8080:8080"
     volumes:
@@ -33,6 +38,15 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      jaeger:
+        condition: service_started
+
+  # Request tracing (TAR-05): receives the backend's spans over OTLP/HTTP and
+  # shows each request's flow and timings at http://localhost:16686.
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    ports:
+      - "127.0.0.1:16686:16686"
 
   frontend:
     image: finance-management-frontend:dev
