@@ -1,13 +1,14 @@
 const { defineStep, Given, When, Then } = require('@cucumber/cucumber');
 const { expect } = require('../../support/world');
 
-async function addIncome(world, alias, amount, category) {
+async function addIncome(world, alias, amount, category, note) {
   const source = world.sourceFor(alias);
   await world.page.getByRole('button', { name: /Add income/ }).click();
   const dialog = world.page.getByRole('dialog');
   await dialog.getByLabel('Source').fill(source);
   await dialog.getByLabel(/Amount/).fill(amount);
   await dialog.getByLabel('Category').selectOption(category);
+  if (note) await dialog.getByLabel(/Note/).fill(note);
   await dialog.getByRole('button', { name: 'Add income' }).click();
   await world.page.getByLabel('Search income').fill(source);
   await expect(world.page.getByRole('row').filter({ hasText: source })).toBeVisible();
@@ -27,6 +28,13 @@ defineStep(
   'I add a {string} income of {string} in category {string}',
   async function (alias, amount, category) {
     await addIncome(this, alias, amount, category);
+  },
+);
+
+defineStep(
+  'I add a {string} income of {string} in category {string} with note {string}',
+  async function (alias, amount, category, note) {
+    await addIncome(this, alias, amount, category, note);
   },
 );
 

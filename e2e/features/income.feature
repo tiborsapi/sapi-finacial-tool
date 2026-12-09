@@ -25,6 +25,21 @@ Feature: Income tracking
     Then the "one-time-bonus" income is absent from the database
     And the backend logs "income_deleted" for the "one-time-bonus" income
 
+  @income-archive
+  Scenario: Archive an income and restore it after reloading the dashboard
+    Given I add a "old-contract" income of "750.00" in category "Freelance" with note "Final payment for the contract"
+    And I remember the stored "old-contract" income
+    When I archive the "old-contract" income
+    Then the "old-contract" income is hidden from the list
+    And the stored "old-contract" income is archived with its original details
+    When I reopen the Archived view for the "old-contract" income
+    Then the "old-contract" income is displayed
+    When I restore the "old-contract" income
+    Then the "old-contract" income is hidden from the list
+    And the stored "old-contract" income is active with its original details
+    When I open the Active income view
+    Then the "old-contract" income is displayed
+
   Scenario: Filter, sort, and paginate income records
     When I seed 9 income records through the API
     And I reload the income dashboard

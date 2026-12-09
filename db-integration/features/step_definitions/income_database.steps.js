@@ -47,6 +47,7 @@ Then('the income table has the required columns', function () {
     'received_on',
     'created_at',
     'updated_at',
+    'archived',
   ]) {
     assert.ok(this.columnNames.has(column), `Expected incomes.${column} to exist`);
   }
@@ -59,6 +60,7 @@ Then('the income table has the required columns', function () {
 Then('the income table has the expected lookup indexes', function () {
   assert.ok(this.indexNames.has('incomes_received_on_idx'));
   assert.ok(this.indexNames.has('incomes_category_idx'));
+  assert.ok(this.indexNames.has('incomes_archived_received_on_idx'));
 });
 
 When(

@@ -108,19 +108,22 @@ jobs:
         working-directory: db-integration
         run: npm ci
 
-      - name: Apply the project database migration
+      - name: Apply the project database migrations
         working-directory: db-integration
         run: |
           node <<'NODE'
-          const { readFile } = require('node:fs/promises');
+          const { readdir, readFile } = require('node:fs/promises');
           const { Client } = require('pg');
 
           async function main() {
             const client = new Client({ connectionString: process.env.DB_TEST_DATABASE_URL });
             await client.connect();
             try {
-              const migration = await readFile('../backend/migrations/0001_create_incomes.sql', 'utf8');
-              await client.query(migration);
+              const directory = '../backend/migrations';
+              const migrations = (await readdir(directory)).filter((file) => file.endsWith('.sql')).sort();
+              for (const migration of migrations) {
+                await client.query(await readFile(`${directory}/${migration}`, 'utf8'));
+              }
             } finally {
               await client.end();
             }
@@ -184,6 +187,10 @@ jobs:
       - name: Run browser E2E scenarios
         working-directory: e2e
         run: npm test
+
+      - name: Run income archive performance tests
+        working-directory: e2e
+        run: npm run test:performance
 
       - name: Show application logs on failure
         if: failure()
