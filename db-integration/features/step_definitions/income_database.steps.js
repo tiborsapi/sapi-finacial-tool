@@ -206,3 +206,102 @@ Then('the database rejects the row because of a check constraint', function () {
   assert.ok(this.insertError, 'Expected the insert to fail');
   assert.equal(this.insertError.code, '23514');
 });
+
+When('I insert an income with the Hungarian text {string}', async function (text) {
+  const source = `${this.sourceFor('hungarian')}-${text}`;
+  const result = await this.database.query(
+    `INSERT INTO incomes (id, amount_cents, source, category, description, received_on)
+     VALUES (gen_random_uuid(), 100, $1, 'Salary', $2, DATE '2026-05-01')
+     RETURNING id`,
+    [source, text],
+  );
+  this.incomeIds.set('hungarian', result.rows[0].id);
+  this.hungarianSource = source;
+  this.hungarianDescription = text;
+});
+
+Then('the income is read back with exactly the same Hungarian text', async function () {
+  const result = await this.database.query(
+    'SELECT source, description FROM incomes WHERE id = $1',
+    [this.incomeIds.get('hungarian')],
+  );
+  assert.equal(result.rows[0].source, this.hungarianSource);
+  assert.equal(result.rows[0].description, this.hungarianDescription);
+});
+
+When(
+  'I insert an income whose source is exactly 120 characters of Hungarian letters',
+  async function () {
+    this.longSource = `${this.sourceFor('long-hungarian')}${'ő'.repeat(120)}`.slice(0, 120);
+    const result = await this.database.query(
+      `INSERT INTO incomes (id, amount_cents, source, category, received_on)
+       VALUES (gen_random_uuid(), 100, $1, 'Other', CURRENT_DATE)
+       RETURNING id`,
+      [this.longSource],
+    );
+    this.incomeIds.set('long-hungarian', result.rows[0].id);
+  },
+);
+
+Then('the income is accepted because the limit counts characters, not bytes', async function () {
+  const result = await this.database.query(
+    `SELECT source, char_length(source) AS characters, octet_length(source) AS bytes
+     FROM incomes WHERE id = $1`,
+    [this.incomeIds.get('long-hungarian')],
+  );
+  assert.equal(result.rows[0].source, this.longSource);
+  assert.equal(result.rows[0].characters, 120);
+  assert.ok(result.rows[0].bytes > 120, 'Expected a multi-byte source');
+});
+
+Given(
+  'the {string} exchange rate on {string} is {string} from {string}',
+  async function (currency, date, rate, source) {
+    await this.database.query(
+      'DELETE FROM exchange_rates WHERE rate_date = $1 AND currency = $2',
+      [date, currency],
+    );
+    await this.database.query(
+      `INSERT INTO exchange_rates (rate_date, currency, rate, source)
+       VALUES ($1, $2, $3::numeric, $4)`,
+      [date, currency, rate, source],
+    );
+    this.rateDates.add(date);
+  },
+);
+
+When(
+  'the manual {string} exchange rate on {string} is set to {string}',
+  async function (currency, date, rate) {
+    // The same statement the backend runs for PUT /api/exchange-rates.
+    await this.database.query(
+      `INSERT INTO exchange_rates (rate_date, currency, rate, source)
+       VALUES ($1, $2, $3::numeric, 'manual')
+       ON CONFLICT (rate_date, currency)
+       DO UPDATE SET rate = EXCLUDED.rate, source = EXCLUDED.source`,
+      [date, currency, rate],
+    );
+  },
+);
+
+Then(
+  'the {string} exchange rate on {string} reads back as {string} from {string}',
+  async function (currency, date, rate, source) {
+    const result = await this.database.query(
+      `SELECT rate::text AS rate, source FROM exchange_rates
+       WHERE rate_date = $1 AND currency = $2`,
+      [date, currency],
+    );
+    assert.equal(result.rowCount, 1);
+    assert.equal(result.rows[0].rate, rate);
+    assert.equal(result.rows[0].source, source);
+  },
+);
+
+Then('only one {string} exchange rate exists on {string}', async function (currency, date) {
+  const result = await this.database.query(
+    'SELECT COUNT(*)::int AS count FROM exchange_rates WHERE rate_date = $1 AND currency = $2',
+    [date, currency],
+  );
+  assert.equal(result.rows[0].count, 1);
+});

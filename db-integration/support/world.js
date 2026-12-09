@@ -17,6 +17,7 @@ class DatabaseWorld {
     this.sourcePrefix = `dbbdd-${randomUUID()}`;
     this.incomeIds = new Map();
     this.incomeData = new Map();
+    this.rateDates = new Set();
   }
 
   sourceFor(alias) {
@@ -48,6 +49,9 @@ After(async function () {
     await this.database.query('DELETE FROM public.incomes WHERE source LIKE $1', [
       `${this.sourcePrefix}-%`,
     ]);
+    for (const date of this.rateDates) {
+      await this.database.query('DELETE FROM public.exchange_rates WHERE rate_date = $1', [date]);
+    }
     const remaining = await this.database.query(
       'SELECT COUNT(*)::int AS count FROM public.incomes WHERE source LIKE $1',
       [`${this.sourcePrefix}-%`],
