@@ -28,3 +28,28 @@ Feature: Income database
       | alias          | amount |
       | zero-amount    | 0      |
       | negative-amount | -1     |
+
+  Scenario: An income stored without a currency is recorded in USD
+    When I insert a "legacy" income of 100 cents in category "Other" received on "2026-05-01"
+    Then the "legacy" income has the currency "USD"
+
+  Scenario: The database rejects a malformed currency code
+    When I attempt to store an income with the currency "usd"
+    Then the database rejects the row because of a check constraint
+
+  Scenario: The database rejects a non-positive exchange rate
+    When I attempt to store a "USD" exchange rate of 0
+    Then the database rejects the row because of a check constraint
+
+  Scenario: Hungarian text is stored and returned unchanged
+    When I insert an income with the Hungarian text "Árvíztűrő tükörfúrógép, Fizetés – őrmester"
+    Then the income is read back with exactly the same Hungarian text
+    When I insert an income whose source is exactly 120 characters of Hungarian letters
+    Then the income is accepted because the limit counts characters, not bytes
+
+  Scenario: A manual exchange rate replaces the provider rate of the same day
+    Given the "USD" exchange rate on "1999-01-01" is "1.08654321" from "ecb"
+    Then the "USD" exchange rate on "1999-01-01" reads back as "1.08654321" from "ecb"
+    When the manual "USD" exchange rate on "1999-01-01" is set to "1.1"
+    Then the "USD" exchange rate on "1999-01-01" reads back as "1.10000000" from "manual"
+    And only one "USD" exchange rate exists on "1999-01-01"
