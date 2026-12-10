@@ -12,6 +12,7 @@ The design follows the architecture described in the project requirements and ar
 
 - Create income records
 - Edit income records
+- Archive and restore income records
 - Delete income records
 - Search by source or description
 - Filter by category and date range
@@ -131,6 +132,7 @@ The application stores income records in a PostgreSQL table similar to:
 - received_on
 - created_at
 - updated_at
+- archived (boolean, defaults to false)
 
 The implementation validates these values on server side and prepares consistent values for storage. The design supports future extension to a broader transaction model without changing the UI contract.
 
@@ -141,6 +143,7 @@ The implemented backend logs events for operational confirmation:
 - `income_created`
 - `income_updated`
 - `income_deleted`
+- `income_archive_status_set` with the record ID and requested archive state
 
 These logs are used by the end-to-end tests to validate that the persistence flow not only updates the row, but also produces the expected activity record in the backend logs.
 
@@ -180,6 +183,7 @@ These logs are used by the end-to-end tests to validate that the persistence flo
 
 The list endpoint accepts filtering and sorting parameters:
 
+- `archived` for the archive status, with active records selected by default
 - `q` for textual search across source and description
 - `category` for exact category match
 - `from` and `to` for received date bounds
@@ -188,6 +192,12 @@ The list endpoint accepts filtering and sorting parameters:
 - `sort_order` for `asc` or `desc`
 
 The backend builds a dynamic WHERE clause and a dynamic ORDER BY statement. Pagination metadata is returned in the payload alongside the current records.
+
+### 6.5 Archive and restore income (D-13)
+
+The user selects **Archive** on an active record or **Restore** on an archived record. The frontend sends `PATCH /api/incomes/:id/archive` with the desired `archived` boolean. PostgreSQL updates the existing row and preserves its ID, amount, category, date, and note. A repeated request for the current state preserves `updated_at`.
+
+After a successful request, the dashboard refreshes the current view and moves to the last available page if the previous page no longer exists. Changing between **Active** and **Archived** resets pagination to the first page and keeps the current search and filters.
 
 ## 7. Design decisions and rationale
 
@@ -227,26 +237,39 @@ The frontend and backend use integer cents to avoid floating-point precision err
 
 ## 9. Test strategy and validation
 
-The project uses three complementary layers of validation:
+The project uses the following layers of validation.
 
 1. Backend unit tests
    - income input normalization and invalid-field rejection
    - listing filter, date-range, and page-size constraints
    - sort-field allowlisting and API error status mapping
+   - archive request validation and the default active list
 
 2. Frontend component tests
    - create, update, and delete flows through mocked fetch calls
    - amount validation before API submission
    - search, category/date filtering, sorting, and pagination state
+   - archive and restore actions, error feedback, and recovery from an empty last page
 
 3. Database integration tests
    - migrated PostgreSQL schema, check constraint, and lookup indexes
    - persisted insert/update/delete operations
    - rejection of invalid amounts by the database
+   - migration of existing rows and the archive column default and constraint
 
 4. End-to-end browser tests
    - real browser navigation through the app
    - database verification and backend log verification
+   - archive and restore after a reload with the original record preserved
+
+5. Frontend module tests
+   - archive and restore request serialization, list filter forwarding, and API error handling
+
+6. User acceptance and performance tests
+   - the manual acceptance steps verify the Active and Archived workflows from the user's perspective
+   - the API performance test verifies response times for both views and for archive and restore with 10,000 records
+
+Commands and acceptance steps are in the [project README](README.md).
 
 This layered approach validates the database contract separately from the API/browser flow, as well as end-to-end persistence and auditing.
 
@@ -255,10 +278,10 @@ This layered approach validates the database contract separately from the API/br
 The requirement-to-design traceability for the implemented income subsystem is recorded in the CSV file `traceability_matrix.csv` in the repository root. It links:
 
 - user requirements (
-  UR-01 to UR-10)
+  UR-01 to UR-11)
 - technical requirements (
   FR-xx, NFR-xx, TAR-xx, QR-xx)
-- design elements (D-01 to D-08)
+- design elements (D-01 to D-13)
 - tests and test status
 
 This traceability matrix is the authoritative record tying specification, design, and verification evidence together.

@@ -44,7 +44,7 @@ class IncomeWorld {
 
   async findIncome(alias) {
     const result = await this.database.query(
-      'SELECT id, amount_cents, source, category, description, received_on FROM incomes WHERE source = $1',
+      'SELECT id, amount_cents, source, category, description, received_on, archived FROM incomes WHERE source = $1',
       [this.sourceFor(alias)],
     );
     return result.rows[0];

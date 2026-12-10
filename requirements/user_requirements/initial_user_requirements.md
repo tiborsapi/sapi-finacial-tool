@@ -86,6 +86,10 @@ The system shall retain user-entered financial data between sessions so that rec
 
 The system shall validate entered values to prevent invalid or incomplete financial records, such as negative amounts, missing dates, or empty transaction types.
 
+### UR-11 Income archive
+
+The user shall be able to move an income record out of the active list, find it in an Archived view after reopening the app, and restore it with its original details.
+
 ## 5. Functional priorities
 
 ### Must have for MVP

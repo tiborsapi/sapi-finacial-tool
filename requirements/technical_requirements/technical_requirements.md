@@ -78,6 +78,10 @@ The user shall be able to edit or delete an existing transaction without corrupt
 
 The system shall allow the user to assign a category to each transaction to improve organization and reporting.
 
+### FR-11 Income archive
+
+The system shall persist archive status for each income record. New and existing records shall start active. The API shall list records by archive status and allow the client to archive or restore a record by ID while preserving its original income data.
+
 ## 4. Non-functional requirements
 
 ### NFR-01: Performance

@@ -43,9 +43,15 @@ Stop the containers with `./scripts/dev.ps1 down` on PowerShell or `./scripts/de
 docker compose down --volumes
 ```
 
+## Archive and restore income
+
+The Income dashboard opens in **Active**. Select **Archive** on a record to move it to **Archived**. To bring it back, open **Archived**, find the record, and select **Restore**. Your search and filters carry over when you switch views. New income starts in **Active**.
+
+In the API, `GET /api/incomes?archived=true` lists archived records. Omit the parameter or send `archived=false` for active records. To move a record, send `PATCH /api/incomes/{id}/archive` with a JSON body containing `"archived": true` or `"archived": false`.
+
 ## Continuous integration
 
-The GitHub Actions workflow in `.github/workflows/ci.yml` runs for every push, pull request, and manual dispatch. It checks Rust formatting and Clippy, runs backend tests and builds the release backend, runs frontend tests and builds the production frontend, runs the PostgreSQL database BDD tests against the project migration, and builds the Docker Compose stack before running the browser E2E suite.
+The GitHub Actions workflow in `.github/workflows/ci.yml` runs for every push, pull request, and manual dispatch. It checks Rust formatting and Clippy, runs backend tests and builds the release backend, runs frontend tests and builds the production frontend, runs the PostgreSQL database BDD tests against the project migrations, and builds the Docker Compose stack before running the browser E2E and archive performance tests.
 
 The workflow checks out the public project submodules, uses disposable PostgreSQL databases, and tears down its Docker Compose stack after the browser tests.
 
@@ -80,7 +86,7 @@ npm ci
 npm test
 ```
 
-The backend tests cover income input normalization and validation, listing filter and pagination constraints, sort-field allowlisting, and API error status mapping. The frontend tests exercise create/edit/delete UI flows, amount validation, and search, category/date filtering, sorting, and pagination using a mocked API. Use the E2E suite below to test the integrated application against PostgreSQL and a real browser.
+The backend tests cover income input normalization and validation, listing filter and pagination constraints, sort-field allowlisting, and API error status mapping. The frontend tests exercise create/edit/delete UI flows, amount validation, and search, category/date filtering, sorting, and pagination using a mocked API. Archive unit tests cover the backend defaults and request validation. Frontend module tests cover the archive API requests and error handling. Component tests cover moving records between views, correcting pagination, and showing errors.
 
 ## PostgreSQL database integration tests
 
@@ -108,11 +114,11 @@ npm test
 Remove-Item Env:DB_TEST_DATABASE_URL
 ```
 
-The selected database must already have the backend migration applied. Use a disposable or dedicated test database; do not point this suite at production.
+The selected test database needs the backend migrations applied. The archive upgrade scenario reads the SQL files from `backend/migrations` and runs them in a temporary schema. Set `DB_TEST_MIGRATIONS_DIR` when using a separate backend checkout.
 
 ## Gherkin end-to-end tests
 
-The `e2e` suite uses Cucumber (Gherkin), Playwright, and PostgreSQL. It drives the app through the same-origin proxy, verifies the resulting database rows, and checks backend audit logs for create, update, and delete events. The scenarios also exercise search filtering, sorting, date filters, and pagination.
+The `e2e` suite uses Cucumber (Gherkin), Playwright, and PostgreSQL. It drives the app through the same-origin proxy, verifies the resulting database rows, and checks backend audit logs for create, update, and delete events. The scenarios also exercise search filtering, sorting, date filters, and pagination. The archive scenario drives the dashboard through the archive and restore flow, reloads the page, and checks that the original database record is preserved.
 
 ### Run without opening a browser (headless mode)
 
@@ -185,3 +191,25 @@ The defaults expect the app at `http://localhost:8081` and the development datab
 Override these with `E2E_BASE_URL` and `E2E_DATABASE_URL` when using a dedicated test stack/database. Scenarios create uniquely prefixed `bdd-*` records and remove only those records during cleanup. Run against a disposable or dedicated test database, not production. Backend log assertions read `docker compose logs backend`, so run the test command from this repository's `e2e` directory while the Compose stack is available.
 
 The Gherkin scenarios are in [e2e/features/income.feature](./e2e/features/income.feature); their Playwright, PostgreSQL, and Docker log steps are in [e2e/features/step_definitions/income.steps.js](./e2e/features/step_definitions/income.steps.js).
+
+
+## Income archive user acceptance test
+
+Start the app and use a test income record with a recognizable source, amount, and note.
+
+1. Open **Income**. Verify the record appears under **Active**.
+2. Select **Archive** on the record. Verify the success message appears and the record leaves the Active list.
+3. Reload the page, choose **Archived**, and look up the record by its source. Verify the original amount, date, and note.
+4. Select **Restore**. Verify the success message appears and the record leaves the Archived list.
+5. Choose **Active**. Verify the record appears with the same details.
+
+## Income archive performance test
+
+With the application and its disposable PostgreSQL database running, use the existing E2E settings (`E2E_BASE_URL` and `E2E_DATABASE_URL`) and run from `e2e`.
+
+```sh
+npm ci
+npm run test:performance
+```
+
+The test seeds 10,000 rows split evenly between Active and Archived and removes the fixtures when it finishes. It sends 40 list requests across four concurrent workers and 20 sequential archive and restore requests. The p95 targets are under 2 seconds for each list view and under 1 second for archive and restore.
