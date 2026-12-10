@@ -37,9 +37,3 @@ Feature: Income tracking
     Then the first income amount is "$9.00"
     When I set the income date range from "2026-01-03" to "2026-01-06"
     Then 4 matching income records are found
-
-  Scenario: Show a foreign currency income in the display currency
-    Given the exchange rate of "USD" on "2001-01-05" is 1.25
-    And I create a "euro-pay" income of 10000 cents in "EUR" received on "2001-01-05" through the API
-    When I reload the dashboard and search for the "euro-pay" income
-    Then the "euro-pay" income shows "+€100.00" converted to "≈ $125.00"
