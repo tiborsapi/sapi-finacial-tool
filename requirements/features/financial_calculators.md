@@ -4,7 +4,7 @@
 |---|---|
 | Status | Proposed (documentation only, nothing is implemented yet) |
 | Date | 2026-12-10 |
-| Owner | _(name)_ |
+| Owner | Kantor Rolland |
 | Branch | `feature/financial-calculators` in this repository, `backend` and `frontend` |
 | Extends | `requirements/user_requirements/initial_user_requirements.md` (UR-01..UR-10), `requirements/features/multi_currency_and_language.md` (UR-11..UR-16, FR-11..FR-19, NFR-08..NFR-12) |
 | Affects | frontend, backend, database, database-integration, e2e and performance tests |
