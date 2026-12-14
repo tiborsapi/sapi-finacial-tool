@@ -26,6 +26,7 @@ The design follows the architecture described in the project requirements and ar
 - authentication and user accounts
 - expense tracking
 - invoice management
+- recurring transaction schedules and automatic generation
 - multi-user access control
 - monthly financial summary beyond the income dashboard
 - advanced reporting and analytics
@@ -189,6 +190,16 @@ The list endpoint accepts filtering and sorting parameters:
 
 The backend builds a dynamic WHERE clause and a dynamic ORDER BY statement. Pagination metadata is returned in the payload alongside the current records.
 
+### 6.5 Proposed recurring transaction design (not implemented)
+
+The proposed recurring-transaction feature is specified in `requirements/features/recurring_transactions.md`. It adds a recurring schedule as a separate domain entity; each due occurrence creates an ordinary income or expense record.
+
+- A backend scheduler processes due active schedules at startup and at least daily.
+- Each occurrence is keyed by its schedule and calendar date. A unique constraint and a single database transaction make generation idempotent and retry-safe.
+- Schedule dates are calculated from the original start-date anchor, including explicit month-end and leap-year rules.
+- Editing affects future occurrences only. Pausing skips occurrences during the paused period; resuming continues with a future scheduled date. Cancelling preserves both the schedule history and generated records.
+- Generated records retain their scheduled date and a reference to their originating schedule. The scheduler records transactions only; it does not initiate payments.
+
 ## 7. Design decisions and rationale
 
 ### 7.1 Why React + Vite?
@@ -254,11 +265,10 @@ This layered approach validates the database contract separately from the API/br
 
 The requirement-to-design traceability for the implemented income subsystem is recorded in the CSV file `traceability_matrix.csv` in the repository root. It links:
 
-- user requirements (
-  UR-01 to UR-10)
+- baseline user requirements (UR-01 to UR-10), additional feature requirements, and their implementation status
 - technical requirements (
   FR-xx, NFR-xx, TAR-xx, QR-xx)
-- design elements (D-01 to D-08)
+- design elements (D-01 onward)
 - tests and test status
 
 This traceability matrix is the authoritative record tying specification, design, and verification evidence together.

@@ -99,7 +99,7 @@ The system shall validate entered values to prevent invalid or incomplete financ
 
 ### Nice to have later (not MVP)
 
-- recurring transactions;
+- recurring transactions ([proposed feature specification](../features/recurring_transactions.md));
 - CSV or PDF export;
 - charts and analytics;
 - spending categories and budgets;
