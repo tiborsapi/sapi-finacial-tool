@@ -1,0 +1,13 @@
+{
+  "name": "finance-management-performance",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Performance tests for multi-currency and language selection",
+  "scripts": {
+    "test:language": "node language.perf.js",
+    "test:currency": "docker run --rm -i --add-host=host.docker.internal:host-gateway grafana/k6 run - < currency.k6.js"
+  },
+  "devDependencies": {
+    "playwright": "1.64.1"
+  }
+}
