@@ -192,13 +192,13 @@ The backend builds a dynamic WHERE clause and a dynamic ORDER BY statement. Pagi
 
 ### 6.5 Proposed recurring transaction design (not implemented)
 
-The proposed recurring-transaction feature is specified in `requirements/features/recurring_transactions.md`. It adds a recurring schedule as a separate domain entity; each due occurrence creates an ordinary income or expense record.
+The proposed recurring-transaction feature is specified in `requirements/features/recurring_transactions.md`. Its first version adds an income schedule as a separate domain entity; each due occurrence creates an ordinary income record.
 
 - A backend scheduler processes due active schedules at startup and at least daily.
 - Each occurrence is keyed by its schedule and calendar date. A unique constraint and a single database transaction make generation idempotent and retry-safe.
 - Schedule dates are calculated from the original start-date anchor, including explicit month-end and leap-year rules.
 - Editing affects future occurrences only. Pausing skips occurrences during the paused period; resuming continues with a future scheduled date. Cancelling preserves both the schedule history and generated records.
-- Generated records retain their scheduled date and a reference to their originating schedule. The scheduler records transactions only; it does not initiate payments.
+- Generated income records retain their scheduled date and a reference to their originating schedule. The scheduler records income only; it does not initiate payments.
 
 ## 7. Design decisions and rationale
 
